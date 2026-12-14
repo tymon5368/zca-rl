@@ -696,6 +696,9 @@ describe("M1.3 zca_http loopback HTTP/HTTPS, encrypted requests, cookies & multi
           const encVer = urlObj.searchParams.get("enc_ver") || "";
           const paramsB64 = urlObj.searchParams.get("params") || "";
           const signkey = urlObj.searchParams.get("signkey") || "";
+          const typeVal = Number(urlObj.searchParams.get("type") || "0");
+          const clientVer = Number(urlObj.searchParams.get("client_version") || "0");
+          const nretry = urlObj.searchParams.get("nretry");
           // Derive encryptKey identically to zca-js/zca-rs
           const n = refMd5Hex(zcidExt).toUpperCase();
           const nEven = [...n].filter((_, idx) => idx % 2 === 0);
@@ -710,9 +713,20 @@ describe("M1.3 zca_http loopback HTTP/HTTPS, encrypted requests, cookies & multi
             Buffer.alloc(16, 0),
             Buffer.from(paramsB64, "base64"),
           ).toString("utf8");
-          const expectedSign = refGetSignKey("getlogininfo", JSON.parse(pt));
+          // Canonical zca-js v2.2.0 outer signkey over 6 encrypted fields
+          const expectedSign = refGetSignKey("getlogininfo", {
+            client_version: clientVer,
+            enc_ver: encVer,
+            params: paramsB64,
+            type: typeVal,
+            zcid,
+            zcid_ext: zcidExt,
+          });
           const inner = JSON.stringify({
             encVer,
+            typeVal,
+            clientVer,
+            nretry,
             signValid: signkey === expectedSign,
             echo: JSON.parse(pt),
           });

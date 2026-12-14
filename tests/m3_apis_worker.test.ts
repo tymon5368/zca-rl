@@ -1031,6 +1031,106 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     }
   });
 
+  test("HTTPS loopback (https://127.0.0.1) directly via zca-worker --stdio verifies TLS survival & canonical getLoginInfo outer signkey", async () => {
+    const keyPath = join(tempDir, "tls_loopback.key");
+    const certPath = join(tempDir, "tls_loopback.crt");
+    const gen = Bun.spawnSync([
+      "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+      "-keyout", keyPath, "-out", certPath, "-days", "1",
+      "-subj", "/CN=127.0.0.1", "-addext", "subjectAltName=IP:127.0.0.1",
+    ], { stdout: "pipe", stderr: "pipe" });
+    expect(gen.exitCode).toBe(0);
+
+    const tlsKey = randomBytes(32);
+    let capturedLoginQuery: Record<string, string> | null = null;
+    let tlsServer: ReturnType<typeof Bun.serve> | null = null;
+    const tlsClient = new StdioWorkerClient(workerBin, ["--stdio"]);
+    try {
+      tlsServer = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        tls: {
+          key: Bun.file(keyPath),
+          cert: Bun.file(certPath),
+        },
+        async fetch(req) {
+          const url = new URL(req.url);
+          const origin = `https://127.0.0.1:${url.port}`;
+          if (url.pathname === "/api/login/getLoginInfo") {
+            capturedLoginQuery = Object.fromEntries(url.searchParams.entries());
+            const zcid = url.searchParams.get("zcid")!;
+            const zcidExt = url.searchParams.get("zcid_ext")!;
+            const encKey = deriveParamsEncryptKey(zcid, zcidExt);
+            const infoPayload = {
+              uid: "77701",
+              zpw_enk: tlsKey.toString("base64"),
+              zpw_ws: [],
+              zpw_service_map_v3: { chat: [origin] },
+            };
+            return Response.json({
+              error_code: 0,
+              error_message: "Successful.",
+              data: aesCbcEncryptB64(encKey, JSON.stringify(infoPayload)),
+            });
+          }
+          if (url.pathname === "/api/login/getServerInfo") {
+            return Response.json({ error_code: 0, data: { settings: {} } });
+          }
+          if (url.pathname === "/api/message/sms") {
+            const rawBody = await req.text();
+            const form = new URLSearchParams(rawBody);
+            const dec = JSON.parse(aesCbcDecryptUtf8(tlsKey, form.get("params")!));
+            return Response.json({
+              error_code: 0,
+              data: aesCbcEncryptB64(tlsKey, JSON.stringify({ msgId: "tls_msg_1", echo: dec.message })),
+            });
+          }
+          return Response.json({ error_code: 0, data: "{}" });
+        },
+      });
+
+      const httpsBase = `https://127.0.0.1:${tlsServer.port}`;
+      const cfg = await tlsClient.rpc("t1", "ctx.configure", {
+        imei: "11111111-2222-4333-8444-555555555555-abcdef0123456789abcdef0123456789",
+        userAgent: "ZcaRlTlsTest/1.0",
+        baseUrl: httpsBase,
+        tlsInsecureLoopback: true,
+        cookies: [{ name: "zpw_sek", value: "test_tls_cookie_ok", domain: "127.0.0.1", path: "/" }],
+      });
+      expect(cfg.ok).toBe(true);
+
+      const lg = await tlsClient.rpc("t2", "auth.loginCookie");
+      expect(lg.ok).toBe(true);
+      expect(lg.data.uid).toBe("77701");
+
+      // Verify GA-B4 canonical 6-field outer signkey + query params
+      expect(capturedLoginQuery).not.toBeNull();
+      const q = capturedLoginQuery!;
+      expect(q.enc_ver).toBe("v2");
+      expect(q.type).toBe("30");
+      expect(q.client_version).toBe("645");
+      expect(q.nretry).toBe("0");
+      const expectedSign = createHash("md5")
+        .update("zsecuregetlogininfo" + q.client_version + q.enc_ver + q.params + q.type + q.zcid + q.zcid_ext)
+        .digest("hex");
+      expect(q.signkey).toBe(expectedSign);
+
+      // Verify GA-B5 encrypted API call over real HTTPS through zca-worker --stdio
+      const sm = await tlsClient.rpc("t3", "zca.send_message", {
+        threadId: "88801",
+        threadType: 0,
+        msg: "HTTPS loopback OK!",
+      });
+      expect(sm.ok).toBe(true);
+      expect(sm.data.msgId).toBe("tls_msg_1");
+      expect(sm.data.echo).toBe("HTTPS loopback OK!");
+    } finally {
+      const code = await tlsClient.closeEof();
+      expect(code).toBe(0);
+      if (tlsServer) tlsServer.stop(true);
+    }
+  });
+
   test("SIGTERM triggers clean shutdown with exit code 0", async () => {
     const termClient = new StdioWorkerClient(workerBin, ["--stdio"]);
     const ping = await termClient.rpc(1, "auth.qrAbort");

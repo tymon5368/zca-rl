@@ -25,79 +25,77 @@ const CTX_SCRATCH = 393216
 const JSON_OUT_VAL = 512
 const W_BUF_SIZE = 8388608
 
-import region io.out 0
-import region json.src 1
-import region json.tape 2
-import region json.stack 3
-import region json.out 4
-import region zcac.in 5
-import region zcac.out 6
-import region zcac.key 7
-import region zcac.meta 8
-import region zcactx.buf 9
-import region zcactx.idx 10
-import region zcah.req 11
-import region zcah.resp 12
-import region zcah.meta 13
-import region zcaa.buf 14
-import region zcaa.state 15
-import region zcaws.ev 16
-import region zcaws.state 17
-import region zcaapi.in 18
-import region zcaapi.out 19
-import region zcaapi.meta 20
-import region base64.in 23
-import region base64.out 24
-import region tls.slots 25
-import region tls.cipher 26
-import region tls.plain 27
-import region tls.str 28
-import region httpc.tx 29
-import region httpc.rx 30
-import region httpc.body 31
-import region httpc.scratch 32
-import region httpc.meta 33
-import region ws.rx 34
-import region ws.tx 35
-import region ws.payload 36
-import region ws.meta 37
-export region zcaw.buf 21
-export region zcaw.meta 22
+import region json.src 0
+import region json.tape 1
+import region json.stack 2
+import region json.out 3
+import region zcac.in 4
+import region zcac.out 5
+import region zcac.key 6
+import region zcac.meta 7
+import region zcactx.buf 8
+import region zcactx.idx 9
+import region zcah.req 10
+import region zcah.resp 11
+import region zcah.meta 12
+import region zcaa.buf 13
+import region zcaa.state 14
+import region zcaws.ev 15
+import region zcaws.state 16
+import region zcaapi.in 17
+import region zcaapi.out 18
+import region zcaapi.meta 19
+import region base64.in 22
+import region base64.out 23
+import region tls.slots 24
+import region tls.cipher 25
+import region tls.plain 26
+import region tls.str 27
+import region httpc.tx 28
+import region httpc.rx 29
+import region httpc.body 30
+import region httpc.scratch 31
+import region httpc.meta 32
+import region ws.rx 33
+import region ws.tx 34
+import region ws.payload 35
+import region ws.meta 36
+export region zcaw.buf 20
+export region zcaw.meta 21
 
-import func io::write_all_out 0
-import func json::init 1
-import func json::parse 2
-import func json::node_kind 3
-import func json::node_off 4
-import func json::node_len 5
-import func json::last_status 6
-import func json::obj_find_key 7
-import func json::read_i64 8
-import func json::unescape_str 9
-import func zcac::init 10
-import func zcac::zero_keys 11
-import func zcactx::init 12
-import func zcactx::reset 13
-import func zcactx::set_field 14
-import func zcactx::cookie_load_json 15
-import func zcactx::cookie_dump_json 16
-import func zcactx::service_map_load_json 17
-import func zcah::init 18
-import func zcaa::init 19
-import func zcaa::qr_start 20
-import func zcaa::qr_poll_step 21
-import func zcaa::qr_abort 22
-import func zcaa::login_cookie 23
-import func zcaws::init 24
-import func zcaws::connect 25
-import func zcaws::get_fd 26
-import func zcaws::poll_step 27
-import func zcaws::request_old_messages 28
-import func zcaws::request_old_reactions 29
-import func zcaws::disconnect 30
-import func zcaapi::init 31
-import func zcaapi::dispatch 32
-export func zca_worker::main 70
+import func json::init 0
+import func json::parse 1
+import func json::node_kind 2
+import func json::node_off 3
+import func json::node_len 4
+import func json::last_status 5
+import func json::obj_find_key 6
+import func json::read_i64 7
+import func json::unescape_str 8
+import func zcac::init 9
+import func zcac::zero_keys 10
+import func zcactx::init 11
+import func zcactx::reset 12
+import func zcactx::set_field 13
+import func zcactx::cookie_load_json 14
+import func zcactx::cookie_dump_json 15
+import func zcactx::service_map_load_json 16
+import func zcah::init 17
+import func zcaa::init 18
+import func zcaa::qr_start 19
+import func zcaa::qr_poll_step 20
+import func zcaa::qr_abort 21
+import func zcaa::login_cookie 22
+import func zcaws::init 23
+import func zcaws::connect 24
+import func zcaws::get_fd 25
+import func zcaws::poll_step 26
+import func zcaws::request_old_messages 27
+import func zcaws::request_old_reactions 28
+import func zcaws::disconnect 29
+import func zcaapi::init 30
+import func zcaapi::dispatch 31
+export func zca_worker::main 58
 
 ffi 0 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64 worker_safe=true
 ffi 1 lib="libc.so.6" sym="signal" params=i64,i64 ret=i64 worker_safe=true
@@ -108,45 +106,43 @@ ffi 5 lib="libc.so.6" sym="signalfd" params=i64,ptr_ro,i64 ret=i64 worker_safe=t
 ffi 6 lib="libc.so.6" sym="close" params=i64 ret=i64 worker_safe=true
 ffi 7 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64 worker_safe=true
 
-proof 1 rule=region_decl target=0 lo=65536 hi=65536 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=4194304 witness=u8:plain
-proof 3 rule=region_decl target=2 lo=0 hi=4194304 witness=i64:plain
-proof 4 rule=region_decl target=3 lo=0 hi=256 witness=i64:plain
-proof 5 rule=region_decl target=4 lo=0 hi=4194304 witness=u8:plain
-proof 6 rule=region_decl target=5 lo=0 hi=16777216 witness=u8:plain
-proof 7 rule=region_decl target=6 lo=0 hi=33554432 witness=u8:plain
-proof 8 rule=region_decl target=7 lo=0 hi=512 witness=u8:plain
-proof 9 rule=region_decl target=8 lo=0 hi=64 witness=i64:plain
-proof 10 rule=region_decl target=9 lo=0 hi=524288 witness=u8:plain
-proof 11 rule=region_decl target=10 lo=0 hi=2048 witness=i64:plain
-proof 12 rule=region_decl target=11 lo=0 hi=33554432 witness=u8:plain
-proof 13 rule=region_decl target=12 lo=0 hi=33554432 witness=u8:plain
-proof 14 rule=region_decl target=13 lo=0 hi=128 witness=i64:plain
-proof 15 rule=region_decl target=14 lo=0 hi=2097152 witness=u8:plain
-proof 16 rule=region_decl target=15 lo=0 hi=64 witness=i64:plain
-proof 17 rule=region_decl target=16 lo=0 hi=16777216 witness=u8:plain
-proof 18 rule=region_decl target=17 lo=0 hi=128 witness=i64:plain
-proof 19 rule=region_decl target=18 lo=0 hi=16777216 witness=u8:plain
-proof 20 rule=region_decl target=19 lo=0 hi=16777216 witness=u8:plain
-proof 21 rule=region_decl target=20 lo=0 hi=64 witness=i64:plain
-proof 22 rule=region_decl target=21 lo=0 hi=8388608 witness=u8:plain
-proof 23 rule=region_decl target=22 lo=0 hi=64 witness=i64:plain
+proof 2 rule=region_decl target=0 lo=0 hi=4194304 witness=u8:plain
+proof 3 rule=region_decl target=1 lo=0 hi=4194304 witness=i64:plain
+proof 4 rule=region_decl target=2 lo=0 hi=256 witness=i64:plain
+proof 5 rule=region_decl target=3 lo=0 hi=4194304 witness=u8:plain
+proof 6 rule=region_decl target=4 lo=0 hi=16777216 witness=u8:plain
+proof 7 rule=region_decl target=5 lo=0 hi=33554432 witness=u8:plain
+proof 8 rule=region_decl target=6 lo=0 hi=512 witness=u8:plain
+proof 9 rule=region_decl target=7 lo=0 hi=64 witness=i64:plain
+proof 10 rule=region_decl target=8 lo=0 hi=524288 witness=u8:plain
+proof 11 rule=region_decl target=9 lo=0 hi=2048 witness=i64:plain
+proof 12 rule=region_decl target=10 lo=0 hi=33554432 witness=u8:plain
+proof 13 rule=region_decl target=11 lo=0 hi=33554432 witness=u8:plain
+proof 14 rule=region_decl target=12 lo=0 hi=128 witness=i64:plain
+proof 15 rule=region_decl target=13 lo=0 hi=2097152 witness=u8:plain
+proof 16 rule=region_decl target=14 lo=0 hi=64 witness=i64:plain
+proof 17 rule=region_decl target=15 lo=0 hi=16777216 witness=u8:plain
+proof 18 rule=region_decl target=16 lo=0 hi=128 witness=i64:plain
+proof 19 rule=region_decl target=17 lo=0 hi=16777216 witness=u8:plain
+proof 20 rule=region_decl target=18 lo=0 hi=16777216 witness=u8:plain
+proof 21 rule=region_decl target=19 lo=0 hi=64 witness=i64:plain
+proof 22 rule=region_decl target=20 lo=0 hi=8388608 witness=u8:plain
+proof 23 rule=region_decl target=21 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=22 lo=0 hi=67108864 witness=u8:plain
 proof auto rule=region_decl target=23 lo=0 hi=67108864 witness=u8:plain
-proof auto rule=region_decl target=24 lo=0 hi=67108864 witness=u8:plain
-proof auto rule=region_decl target=25 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=24 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=25 lo=0 hi=1048576 witness=u8:plain
 proof auto rule=region_decl target=26 lo=0 hi=1048576 witness=u8:plain
-proof auto rule=region_decl target=27 lo=0 hi=1048576 witness=u8:plain
-proof auto rule=region_decl target=28 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=27 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=28 lo=0 hi=68157440 witness=u8:plain
 proof auto rule=region_decl target=29 lo=0 hi=68157440 witness=u8:plain
-proof auto rule=region_decl target=30 lo=0 hi=68157440 witness=u8:plain
-proof auto rule=region_decl target=31 lo=0 hi=67108864 witness=u8:plain
-proof auto rule=region_decl target=32 lo=0 hi=65536 witness=u8:plain
-proof auto rule=region_decl target=33 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=30 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=31 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=32 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=33 lo=0 hi=67108880 witness=u8:plain
 proof auto rule=region_decl target=34 lo=0 hi=67108880 witness=u8:plain
-proof auto rule=region_decl target=35 lo=0 hi=67108880 witness=u8:plain
-proof auto rule=region_decl target=36 lo=0 hi=67108864 witness=u8:plain
-proof auto rule=region_decl target=37 lo=0 hi=16 witness=i64:plain
-proof 24 rule=func_sig target=io::write_all_out lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=region_decl target=35 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=36 lo=0 hi=16 witness=i64:plain
 proof 25 rule=func_sig target=json::init lo=0 hi=0 witness=i64
 proof 26 rule=func_sig target=json::parse lo=1 hi=i64 witness=i64
 proof 27 rule=func_sig target=json::node_kind lo=1 hi=i64 witness=i64
@@ -179,115 +175,96 @@ proof 53 rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witne
 proof 54 rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
 proof 55 rule=func_sig target=zcaapi::init lo=0 hi=0 witness=i64
 proof 56 rule=func_sig target=zcaapi::dispatch lo=3 hi=i64,i64,i64 witness=i64
-proof 57 rule=func_sig target=33 lo=2 hi=i64,i64 witness=i64
-proof 58 rule=func_sig target=34 lo=3 hi=i64,i64,i64 witness=i64
-proof 59 rule=func_sig target=35 lo=3 hi=i64,i64,i64 witness=i64
-proof 60 rule=func_sig target=36 lo=3 hi=i64,i64,i64 witness=i64
-proof 61 rule=func_sig target=37 lo=3 hi=i64,i64,i64 witness=i64
-proof 62 rule=func_sig target=38 lo=3 hi=i64,i64,i64 witness=i64
-proof 63 rule=func_sig target=39 lo=3 hi=i64,i64,i64 witness=i64
-proof 64 rule=func_sig target=40 lo=3 hi=i64,i64,i64 witness=i64
-proof 65 rule=func_sig target=41 lo=3 hi=i64,i64,i64 witness=i64
-proof 66 rule=func_sig target=42 lo=3 hi=i64,i64,i64 witness=i64
-proof 67 rule=func_sig target=43 lo=3 hi=i64,i64,i64 witness=i64
-proof 68 rule=func_sig target=44 lo=3 hi=i64,i64,i64 witness=i64
-proof 69 rule=func_sig target=45 lo=4 hi=i64,i64,i64,i64 witness=i64
-proof 70 rule=func_sig target=46 lo=0 hi=0 witness=i64
-proof 71 rule=func_sig target=47 lo=1 hi=i64 witness=i64
-proof 72 rule=func_sig target=48 lo=2 hi=i64,i64 witness=i64
-proof 73 rule=func_sig target=49 lo=2 hi=i64,i64 witness=i64
-proof 74 rule=func_sig target=50 lo=2 hi=i64,i64 witness=i64
-proof 75 rule=func_sig target=51 lo=2 hi=i64,i64 witness=i64
-proof 76 rule=func_sig target=52 lo=2 hi=i64,i64 witness=i64
-proof 77 rule=func_sig target=53 lo=2 hi=i64,i64 witness=i64
-proof 78 rule=func_sig target=54 lo=1 hi=i64 witness=i64
-proof 79 rule=func_sig target=55 lo=1 hi=i64 witness=i64
-proof 80 rule=func_sig target=56 lo=0 hi=0 witness=i64
-proof 81 rule=func_sig target=57 lo=2 hi=i64,i64 witness=i64
-proof 82 rule=func_sig target=58 lo=3 hi=i64,i64,i64 witness=i64
-proof 83 rule=func_sig target=59 lo=4 hi=i64,i64,i64,i64 witness=i64
-proof 84 rule=func_sig target=60 lo=1 hi=i64 witness=i64
-proof 85 rule=func_sig target=61 lo=0 hi=0 witness=i64
-proof 86 rule=func_sig target=62 lo=2 hi=i64,i64 witness=i64
-proof 87 rule=func_sig target=63 lo=0 hi=0 witness=i64
-proof 88 rule=func_sig target=64 lo=0 hi=0 witness=i64
-proof 89 rule=func_sig target=65 lo=2 hi=i64,i64 witness=i64
-proof 90 rule=func_sig target=66 lo=2 hi=i64,i64 witness=i64
-proof 91 rule=func_sig target=67 lo=1 hi=i64 witness=i64
-proof 92 rule=func_sig target=68 lo=0 hi=0 witness=i64
-proof 93 rule=func_sig target=69 lo=0 hi=0 witness=i64
+proof 57 rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof 58 rule=func_sig target=33 lo=3 hi=i64,i64,i64 witness=i64
+proof 59 rule=func_sig target=34 lo=2 hi=i64,i64 witness=i64
+proof 60 rule=func_sig target=35 lo=3 hi=i64,i64,i64 witness=i64
+proof 61 rule=func_sig target=36 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 69 rule=func_sig target=37 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 70 rule=func_sig target=38 lo=0 hi=0 witness=i64
+proof 71 rule=func_sig target=39 lo=1 hi=i64 witness=i64
+proof 72 rule=func_sig target=40 lo=2 hi=i64,i64 witness=i64
+proof 73 rule=func_sig target=41 lo=3 hi=i64,i64,i64 witness=i64
+proof 78 rule=func_sig target=42 lo=1 hi=i64 witness=i64
+proof 79 rule=func_sig target=43 lo=1 hi=i64 witness=i64
+proof 80 rule=func_sig target=44 lo=0 hi=0 witness=i64
+proof 81 rule=func_sig target=45 lo=2 hi=i64,i64 witness=i64
+proof 82 rule=func_sig target=46 lo=3 hi=i64,i64,i64 witness=i64
+proof 83 rule=func_sig target=47 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 84 rule=func_sig target=48 lo=1 hi=i64 witness=i64
+proof 85 rule=func_sig target=49 lo=0 hi=0 witness=i64
+proof 86 rule=func_sig target=50 lo=2 hi=i64,i64 witness=i64
+proof 87 rule=func_sig target=51 lo=0 hi=0 witness=i64
+proof 88 rule=func_sig target=52 lo=0 hi=0 witness=i64
+proof 89 rule=func_sig target=53 lo=2 hi=i64,i64 witness=i64
+proof 90 rule=func_sig target=54 lo=2 hi=i64,i64 witness=i64
+proof 91 rule=func_sig target=55 lo=1 hi=i64 witness=i64
+proof 92 rule=func_sig target=56 lo=0 hi=0 witness=i64
+proof 93 rule=func_sig target=57 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=59 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=60 lo=3 hi=i64,i64,i64 witness=i64
 proof 94 rule=func_sig target=zca_worker::main lo=0 hi=0 witness=i64
-proof 95 rule=func_region_effect func=33 slot=none pre=owned post=owned
-func_region_effect func=io::write_all_out slots=0 pre=owned post=owned
-func_region_effect func=json::init slots=1..=4 pre=owned post=owned
-func_region_effect func=json::parse slots=1..=3 pre=owned post=owned
-func_region_effect func=json::node_kind slots=2 pre=owned post=owned
-func_region_effect func=json::node_off slots=2 pre=owned post=owned
-func_region_effect func=json::node_len slots=2 pre=owned post=owned
-func_region_effect func=json::last_status slots=2 pre=owned post=owned
-func_region_effect func=json::obj_find_key slots=1,2,4 pre=owned post=owned
-func_region_effect func=json::read_i64 slots=1,2 pre=owned post=owned
-func_region_effect func=json::unescape_str slots=1,2,4 pre=owned post=owned
-func_region_effect func=zcac::init slots=5..=8 pre=owned post=owned
-func_region_effect func=zcac::zero_keys slots=7,8 pre=owned post=owned
-func_region_effect func=zcactx::init slots=9,10 pre=owned post=owned
-func_region_effect func=zcactx::reset slots=9,10 pre=owned post=owned
-func_region_effect func=zcactx::set_field slots=9,10 pre=owned post=owned
-func_region_effect func=zcactx::cookie_load_json slots=9,10 pre=owned post=owned
-func_region_effect func=zcactx::cookie_dump_json slots=9,10 pre=owned post=owned
-func_region_effect func=zcactx::service_map_load_json slots=9,10 pre=owned post=owned
-func_region_effect func=zcah::init slots=5..=13,25..=33 pre=owned post=owned
-func_region_effect func=zcaa::init slots=1..=4,14,15 pre=owned post=owned
-func_region_effect func=zcaa::qr_start slots=1..=15,25..=33 pre=owned post=owned
-func_region_effect func=zcaa::qr_poll_step slots=1..=15,25..=33 pre=owned post=owned
-func_region_effect func=zcaa::qr_abort slots=14,15 pre=owned post=owned
-func_region_effect func=zcaa::login_cookie slots=1..=15,25..=33 pre=owned post=owned
-func_region_effect func=zcaws::init slots=1..=4,16,17,23..=37 pre=owned post=owned
-func_region_effect func=zcaws::connect slots=1..=4,9,10,16,17,23..=37 pre=owned post=owned
-func_region_effect func=zcaws::get_fd slots=17 pre=owned post=owned
-func_region_effect func=zcaws::poll_step slots=1..=10,16,17,25..=27,34..=37 pre=owned post=owned
-func_region_effect func=zcaws::request_old_messages slots=16,17,25..=27,35..=37 pre=owned post=owned
-func_region_effect func=zcaws::request_old_reactions slots=16,17,25..=27,35..=37 pre=owned post=owned
-func_region_effect func=zcaws::disconnect slots=16,17,25..=27,35..=37 pre=owned post=owned
-func_region_effect func=zcaapi::init slots=18..=20 pre=owned post=owned
-func_region_effect func=zcaapi::dispatch slots=1..=13,18..=20,25..=33 pre=owned post=owned
-func_region_effect func=34 slots=21 pre=owned post=owned
-func_region_effect func=35 slots=1,21 pre=owned post=owned
-func_region_effect func=36 slots=1,21 pre=owned post=owned
-func_region_effect func=37 slots=4,21 pre=owned post=owned
-func_region_effect func=38 slots=4,9 pre=owned post=owned
-func_region_effect func=39 slots=1,9 pre=owned post=owned
-func_region_effect func=40 slots=4,16 pre=owned post=owned
-func_region_effect func=41 slots=18,21 pre=owned post=owned
-func_region_effect func=42 slots=21 pre=owned post=owned
-func_region_effect func=43 slots=4 pre=owned post=owned
-func_region_effect func=44 slots=21 pre=owned post=owned
-func_region_effect func=45 slots=21 pre=owned post=owned
-func_region_effect func=46 slots=22 pre=owned post=owned
-func_region_effect func=47 slots=21,22 pre=owned post=owned
-func_region_effect func=48 slots=21,22 pre=owned post=owned
-func_region_effect func=49 slots=21,22 pre=owned post=owned
-func_region_effect func=50 slots=19,21,22 pre=owned post=owned
-func_region_effect func=51 slots=14,21,22 pre=owned post=owned
-func_region_effect func=52 slots=9,21,22 pre=owned post=owned
-func_region_effect func=53 slots=16,21,22 pre=owned post=owned
-func_region_effect func=54 slots=21,22 pre=owned post=owned
-func_region_effect func=55 slots=21,22 pre=owned post=owned
-func_region_effect func=56 slots=21,22 pre=owned post=owned
-func_region_effect func=57 slots=21,22 pre=owned post=owned
-func_region_effect func=58 slots=1,2,4 pre=owned post=owned
-func_region_effect func=59 slots=1,2,4 pre=owned post=owned
-func_region_effect func=60 slots=1..=4,9,10,21 pre=owned post=owned
-func_region_effect func=61 slots=0..=37 pre=owned post=owned
-func_region_effect func=62 slots=0..=37 pre=owned post=owned
-func_region_effect func=63 slots=1..=10,16,17,21,22,25..=27,34..=37 pre=owned post=owned
-func_region_effect func=64 slots=21,22 pre=owned post=owned
-func_region_effect func=65 slots=21 pre=owned post=owned
-func_region_effect func=66 slots=21 pre=owned post=owned
-func_region_effect func=67 slots=21 pre=owned post=owned
-func_region_effect func=68 slots=0..=22,25..=27,35..=37 pre=owned post=owned
-func_region_effect func=69 slots=0..=37 pre=owned post=owned
-func_region_effect func=zca_worker::main slots=0..=37 pre=owned post=owned
+proof 95 rule=func_region_effect func=32 slot=none pre=owned post=owned
+func_region_effect func=json::init slots=0..=3 pre=owned post=owned
+func_region_effect func=json::parse slots=0..=2 pre=owned post=owned
+func_region_effect func=json::node_kind slots=1 pre=owned post=owned
+func_region_effect func=json::node_off slots=1 pre=owned post=owned
+func_region_effect func=json::node_len slots=1 pre=owned post=owned
+func_region_effect func=json::last_status slots=1 pre=owned post=owned
+func_region_effect func=json::obj_find_key slots=0,1,3 pre=owned post=owned
+func_region_effect func=json::read_i64 slots=0,1 pre=owned post=owned
+func_region_effect func=json::unescape_str slots=0,1,3 pre=owned post=owned
+func_region_effect func=zcac::init slots=4..=7 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=6,7 pre=owned post=owned
+func_region_effect func=zcactx::init slots=8,9 pre=owned post=owned
+func_region_effect func=zcactx::reset slots=8,9 pre=owned post=owned
+func_region_effect func=zcactx::set_field slots=8,9 pre=owned post=owned
+func_region_effect func=zcactx::cookie_load_json slots=8,9 pre=owned post=owned
+func_region_effect func=zcactx::cookie_dump_json slots=8,9 pre=owned post=owned
+func_region_effect func=zcactx::service_map_load_json slots=8,9 pre=owned post=owned
+func_region_effect func=zcah::init slots=4..=12,24..=32 pre=owned post=owned
+func_region_effect func=zcaa::init slots=0..=3,13,14 pre=owned post=owned
+func_region_effect func=zcaa::qr_start slots=0..=14,24..=32 pre=owned post=owned
+func_region_effect func=zcaa::qr_poll_step slots=0..=14,24..=32 pre=owned post=owned
+func_region_effect func=zcaa::qr_abort slots=13,14 pre=owned post=owned
+func_region_effect func=zcaa::login_cookie slots=0..=14,24..=32 pre=owned post=owned
+func_region_effect func=zcaws::init slots=0..=3,15,16,22..=36 pre=owned post=owned
+func_region_effect func=zcaws::connect slots=0..=3,8,9,15,16,22..=36 pre=owned post=owned
+func_region_effect func=zcaws::get_fd slots=16 pre=owned post=owned
+func_region_effect func=zcaws::poll_step slots=0..=9,15,16,24..=26,33..=36 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages slots=15,16,24..=26,34..=36 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions slots=15,16,24..=26,34..=36 pre=owned post=owned
+func_region_effect func=zcaws::disconnect slots=15,16,24..=26,34..=36 pre=owned post=owned
+func_region_effect func=zcaapi::init slots=17..=19 pre=owned post=owned
+func_region_effect func=zcaapi::dispatch slots=0..=12,17..=19,24..=32 pre=owned post=owned
+func_region_effect func=33 slots=20 pre=owned post=owned
+func_region_effect func=34 slots=0,3,8,13,15,18,20 pre=owned post=owned
+func_region_effect func=35 slots=0,3,8,15,17,20 pre=owned post=owned
+func_region_effect func=36 slots=0,3,8,13,15,17,18,20 pre=owned post=owned
+func_region_effect func=37 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=38 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=39 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=40 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=41 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=42 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=43 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=44 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=45 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=46 slots=0,1,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=47 slots=0,1,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=48 slots=0..=3,8,9,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=49 slots=0..=36 pre=owned post=owned
+func_region_effect func=50 slots=0..=36 pre=owned post=owned
+func_region_effect func=51 slots=0..=36 pre=owned post=owned
+func_region_effect func=52 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=53 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=54 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=55 slots=0,3,8,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=56 slots=0..=36 pre=owned post=owned
+func_region_effect func=57 slots=0..=36 pre=owned post=owned
+func_region_effect func=59 slots=0..=3,8,9,13,15,17,18,20,21 pre=owned post=owned
+func_region_effect func=60 slots=0,3,8,9,11..=21 pre=owned post=owned
+func_region_effect func=zca_worker::main slots=0..=36 pre=owned post=owned
 
 data seg 0 {
   S_1 = hex "7b226964223a"
@@ -298,22 +275,6 @@ data seg 0 {
   S_6 = hex "2c227a616c6f436f6465223a"
   S_7 = hex "2c226d657373616765223a22"
   S_8 = hex "227d"
-  S_9 = "operation failed"
-  S_10 = "invalid argument"
-  S_11 = "buffer too small"
-  S_12 = "crypto error"
-  S_13 = "inflate error"
-  S_14 = "invalid json"
-  S_15 = "network error"
-  S_16 = "tls error"
-  S_17 = "http error"
-  S_18 = "zalo api error"
-  S_19 = "auth required"
-  S_20 = "qr expired"
-  S_21 = "qr declined"
-  S_22 = "qr aborted"
-  S_23 = "websocket closed"
-  S_24 = "io error"
   S_25 = "imei"
   S_26 = "userAgent"
   S_27 = "user_agent"
@@ -375,10 +336,11 @@ data seg 0 {
   S_83 = "--stdio"
   S_84 = "--json"
   S_85 = hex "7a63612d726c20302e312e300a"
+  ERR_TBL = "\x10operation failed\x10invalid argument\x10buffer too small\x0ccrypto error\x0dinflate error\x0cinvalid json\x0dnetwork error\x09tls error\x0ahttp error\x0ezalo api error\x0dauth required\x0aqr expired\x0bqr declined\x0aqr aborted\x10websocket closed\x08io error"
 }
 
 # func 33: pack_span
-$fn_33 = Func 33
+$fn_33 = Func 32
 local %off = 0
 local %len = 1
 $f33_o = BitAnd %off 0xFFFFFFFF
@@ -388,7 +350,7 @@ $f33_r = BitOr $f33_hi $f33_lo
 End $f33_r
 
 # func 34: write_all_wbuf
-$fn_34 = Func 34
+$fn_34 = Func 33
 local %fd = 0
 local %off = 1
 local %len = 2
@@ -401,7 +363,7 @@ Block
     BrIf $f34_dn 1
     $f34_cur = Add %off %sent
     $f34_rem = Sub %len %sent
-    $f34_nw = SysWrite i64x1 a=%fd b=21 c=$f34_cur d=$f34_rem
+    $f34_nw = SysWrite i64x1 a=%fd b=20 c=$f34_cur d=$f34_rem
     $f34_eintr = CmpEq $f34_nw -4
     If $f34_eintr
       Br 1
@@ -416,228 +378,125 @@ Block
 End
 End %sent
 
-# func 35: cp_w_jsrc
-$fn_35 = Func 35
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f35_lt = CmpLt %i %len
-    $f35_dn = MaskNot $f35_lt
-    BrIf $f35_dn 1
-    $f35_si = Add %soff %i
-    $f35_b = RegionLoad u8x1 21 $f35_si
-    $f35_di = Add %doff %i
-    RegionStore u8x1 1 $f35_di $f35_b
-    %i = Add %i 1
-    Br 0
-  End
+# func 34: compacted
+$fn_w34 = Func 34
+local %sl = 0
+local %off = 1
+$w34_c99 = CmpEq %sl 99
+If $w34_c99
+  $w34_b99 = ConstDataLoad u8x1 0 %off
+  $w34_i99 = Cast $w34_b99
+  Return $w34_i99
 End
-End %len
+$w34_c0 = CmpEq %sl 0
+If $w34_c0
+  $w34_b0 = RegionLoad u8x1 0 %off
+  $w34_i0 = Cast $w34_b0
+  Return $w34_i0
+End
+$w34_c3 = CmpEq %sl 3
+If $w34_c3
+  $w34_b3 = RegionLoad u8x1 3 %off
+  $w34_i3 = Cast $w34_b3
+  Return $w34_i3
+End
+$w34_c8 = CmpEq %sl 8
+If $w34_c8
+  $w34_b8 = RegionLoad u8x1 8 %off
+  $w34_i8 = Cast $w34_b8
+  Return $w34_i8
+End
+$w34_c13 = CmpEq %sl 13
+If $w34_c13
+  $w34_b13 = RegionLoad u8x1 13 %off
+  $w34_i13 = Cast $w34_b13
+  Return $w34_i13
+End
+$w34_c15 = CmpEq %sl 15
+If $w34_c15
+  $w34_b15 = RegionLoad u8x1 15 %off
+  $w34_i15 = Cast $w34_b15
+  Return $w34_i15
+End
+$w34_c18 = CmpEq %sl 18
+If $w34_c18
+  $w34_b18 = RegionLoad u8x1 18 %off
+  $w34_i18 = Cast $w34_b18
+  Return $w34_i18
+End
+$w34_c20 = CmpEq %sl 20
+If $w34_c20
+  $w34_b20 = RegionLoad u8x1 20 %off
+  $w34_i20 = Cast $w34_b20
+  Return $w34_i20
+End
+End 0
 
-# func 36: cp_jsrc_w
-$fn_36 = Func 36
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f36_lt = CmpLt %i %len
-    $f36_dn = MaskNot $f36_lt
-    BrIf $f36_dn 1
-    $f36_si = Add %soff %i
-    $f36_b = RegionLoad u8x1 1 $f36_si
-    $f36_di = Add %doff %i
-    RegionStore u8x1 21 $f36_di $f36_b
-    %i = Add %i 1
-    Br 0
-  End
+# func 35: compacted
+$fn_w35 = Func 35
+local %sl = 0
+local %off = 1
+local %v = 2
+$w35_u = Cast u8x1 %v
+$w35_c0 = CmpEq %sl 0
+If $w35_c0
+  RegionStore u8x1 0 %off $w35_u
+  Return 0
 End
-End %len
+$w35_c3 = CmpEq %sl 3
+If $w35_c3
+  RegionStore u8x1 3 %off $w35_u
+  Return 0
+End
+$w35_c8 = CmpEq %sl 8
+If $w35_c8
+  RegionStore u8x1 8 %off $w35_u
+  Return 0
+End
+$w35_c15 = CmpEq %sl 15
+If $w35_c15
+  RegionStore u8x1 15 %off $w35_u
+  Return 0
+End
+$w35_c17 = CmpEq %sl 17
+If $w35_c17
+  RegionStore u8x1 17 %off $w35_u
+  Return 0
+End
+$w35_c20 = CmpEq %sl 20
+If $w35_c20
+  RegionStore u8x1 20 %off $w35_u
+  Return 0
+End
+End 0
 
-# func 37: cp_jout_w
-$fn_37 = Func 37
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
+# func 36: compacted
+$fn_w36 = Func 36
+local %sd = 0
+local %so = 1
+local %do = 2
+local %ln = 3
+local %i = 4
+$w36_ss = ShrU %sd 8
+$w36_ds = BitAnd %sd 255
 %i = 0
 Block
   Loop
-    $f37_lt = CmpLt %i %len
-    $f37_dn = MaskNot $f37_lt
-    BrIf $f37_dn 1
-    $f37_si = Add %soff %i
-    $f37_b = RegionLoad u8x1 4 $f37_si
-    $f37_di = Add %doff %i
-    RegionStore u8x1 21 $f37_di $f37_b
+    $w36_lt = CmpLt %i %ln
+    $w36_dn = MaskNot $w36_lt
+    BrIf $w36_dn 1
+    $w36_sa = Add %so %i
+    $w36_bv = Call 34($w36_ss, $w36_sa)
+    $w36_da = Add %do %i
+    _ = Call 35($w36_ds, $w36_da, $w36_bv)
     %i = Add %i 1
     Br 0
   End
 End
-End %len
-
-# func 38: cp_jout_ctx
-$fn_38 = Func 38
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f38_lt = CmpLt %i %len
-    $f38_dn = MaskNot $f38_lt
-    BrIf $f38_dn 1
-    $f38_si = Add %soff %i
-    $f38_b = RegionLoad u8x1 4 $f38_si
-    $f38_di = Add %doff %i
-    RegionStore u8x1 9 $f38_di $f38_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 39: cp_jsrc_ctx
-$fn_39 = Func 39
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f39_lt = CmpLt %i %len
-    $f39_dn = MaskNot $f39_lt
-    BrIf $f39_dn 1
-    $f39_si = Add %soff %i
-    $f39_b = RegionLoad u8x1 1 $f39_si
-    $f39_di = Add %doff %i
-    RegionStore u8x1 9 $f39_di $f39_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 40: cp_jout_wsev
-$fn_40 = Func 40
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f40_lt = CmpLt %i %len
-    $f40_dn = MaskNot $f40_lt
-    BrIf $f40_dn 1
-    $f40_si = Add %soff %i
-    $f40_b = RegionLoad u8x1 4 $f40_si
-    $f40_di = Add %doff %i
-    RegionStore u8x1 16 $f40_di $f40_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 41: cp_w_apiin
-$fn_41 = Func 41
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f41_lt = CmpLt %i %len
-    $f41_dn = MaskNot $f41_lt
-    BrIf $f41_dn 1
-    $f41_si = Add %soff %i
-    $f41_b = RegionLoad u8x1 21 $f41_si
-    $f41_di = Add %doff %i
-    RegionStore u8x1 18 $f41_di $f41_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 42: cp_w_w
-$fn_42 = Func 42
-local %soff = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f42_lt = CmpLt %i %len
-    $f42_dn = MaskNot $f42_lt
-    BrIf $f42_dn 1
-    $f42_si = Add %soff %i
-    $f42_b = RegionLoad u8x1 21 $f42_si
-    $f42_di = Add %doff %i
-    RegionStore u8x1 21 $f42_di $f42_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 43: cp_seg_jout
-$fn_43 = Func 43
-local %seg_off = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f43_lt = CmpLt %i %len
-    $f43_dn = MaskNot $f43_lt
-    BrIf $f43_dn 1
-    $f43_si = Add %seg_off %i
-    $f43_b = ConstDataLoad u8x1 0 $f43_si
-    $f43_di = Add %doff %i
-    RegionStore u8x1 4 $f43_di $f43_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
-
-# func 44: cp_seg_w
-$fn_44 = Func 44
-local %seg_off = 0
-local %doff = 1
-local %len = 2
-local %i = 3
-%i = 0
-Block
-  Loop
-    $f44_lt = CmpLt %i %len
-    $f44_dn = MaskNot $f44_lt
-    BrIf $f44_dn 1
-    $f44_si = Add %seg_off %i
-    $f44_b = ConstDataLoad u8x1 0 $f44_si
-    $f44_di = Add %doff %i
-    RegionStore u8x1 21 $f44_di $f44_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %len
+End 0
 
 # func 45: w_eq_seg
-$fn_45 = Func 45
+$fn_45 = Func 37
 local %off = 0
 local %len = 1
 local %seg_off = 2
@@ -655,7 +514,7 @@ Block
     $f45_dn = MaskNot $f45_lt
     BrIf $f45_dn 1
     $f45_ri = Add %off %i
-    $f45_a = RegionLoad u8x1 21 $f45_ri
+    $f45_a = RegionLoad u8x1 20 $f45_ri
     $f45_si = Add %seg_off %i
     $f45_b = ConstDataLoad u8x1 0 $f45_si
     $f45_ai = Cast $f45_a
@@ -672,157 +531,46 @@ End
 End 1
 
 # func 46: out_reset
-$fn_46 = Func 46
-RegionStore i64x1 22 2 OUT_BASE
+$fn_46 = Func 38
+RegionStore i64x1 21 2 OUT_BASE
 End 0
 
 # func 47: out_ch
-$fn_47 = Func 47
+$fn_47 = Func 39
 local %ch = 0
-$f47_c = RegionLoad i64x1 22 2
+$f47_c = RegionLoad i64x1 21 2
 $f47_b = Cast u8x1 %ch
-RegionStore u8x1 21 $f47_c $f47_b
+RegionStore u8x1 20 $f47_c $f47_b
 $f47_c2 = Add $f47_c 1
-RegionStore i64x1 22 2 $f47_c2
+RegionStore i64x1 21 2 $f47_c2
 End $f47_c2
 
 # func 48: out_seg
-$fn_48 = Func 48
+$fn_48 = Func 40
 local %seg_off = 0
 local %seg_len = 1
-$f48_c = RegionLoad i64x1 22 2
-_ = Call 44(%seg_off, $f48_c, %seg_len)
+$f48_c = RegionLoad i64x1 21 2
+_ = Call 36(25364, %seg_off, $f48_c, %seg_len)
 $f48_c2 = Add $f48_c %seg_len
-RegionStore i64x1 22 2 $f48_c2
+RegionStore i64x1 21 2 $f48_c2
 End $f48_c2
 
-# func 49: out_from_w
-$fn_49 = Func 49
-local %soff = 0
-local %slen = 1
-local %i = 2
+# func 48: compacted
+$fn_w48 = Func 41
+local %ss = 0
+local %so = 1
+local %sl = 2
 local %c = 3
-%c = RegionLoad i64x1 22 2
-%i = 0
-Block
-  Loop
-    $f49_lt = CmpLt %i %slen
-    $f49_dn = MaskNot $f49_lt
-    BrIf $f49_dn 1
-    $f49_si = Add %soff %i
-    $f49_b = RegionLoad u8x1 21 $f49_si
-    $f49_di = Add %c %i
-    RegionStore u8x1 21 $f49_di $f49_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$f49_c2 = Add %c %slen
-RegionStore i64x1 22 2 $f49_c2
-End $f49_c2
-
-# func 50: out_from_api
-$fn_50 = Func 50
-local %soff = 0
-local %slen = 1
-local %i = 2
-local %c = 3
-%c = RegionLoad i64x1 22 2
-%i = 0
-Block
-  Loop
-    $f50_lt = CmpLt %i %slen
-    $f50_dn = MaskNot $f50_lt
-    BrIf $f50_dn 1
-    $f50_si = Add %soff %i
-    $f50_b = RegionLoad u8x1 19 $f50_si
-    $f50_di = Add %c %i
-    RegionStore u8x1 21 $f50_di $f50_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$f50_c2 = Add %c %slen
-RegionStore i64x1 22 2 $f50_c2
-End $f50_c2
-
-# func 51: out_from_auth
-$fn_51 = Func 51
-local %soff = 0
-local %slen = 1
-local %i = 2
-local %c = 3
-%c = RegionLoad i64x1 22 2
-%i = 0
-Block
-  Loop
-    $f51_lt = CmpLt %i %slen
-    $f51_dn = MaskNot $f51_lt
-    BrIf $f51_dn 1
-    $f51_si = Add %soff %i
-    $f51_b = RegionLoad u8x1 14 $f51_si
-    $f51_di = Add %c %i
-    RegionStore u8x1 21 $f51_di $f51_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$f51_c2 = Add %c %slen
-RegionStore i64x1 22 2 $f51_c2
-End $f51_c2
-
-# func 52: out_from_ctx
-$fn_52 = Func 52
-local %soff = 0
-local %slen = 1
-local %i = 2
-local %c = 3
-%c = RegionLoad i64x1 22 2
-%i = 0
-Block
-  Loop
-    $f52_lt = CmpLt %i %slen
-    $f52_dn = MaskNot $f52_lt
-    BrIf $f52_dn 1
-    $f52_si = Add %soff %i
-    $f52_b = RegionLoad u8x1 9 $f52_si
-    $f52_di = Add %c %i
-    RegionStore u8x1 21 $f52_di $f52_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$f52_c2 = Add %c %slen
-RegionStore i64x1 22 2 $f52_c2
-End $f52_c2
-
-# func 53: out_from_ws
-$fn_53 = Func 53
-local %soff = 0
-local %slen = 1
-local %i = 2
-local %c = 3
-%c = RegionLoad i64x1 22 2
-%i = 0
-Block
-  Loop
-    $f53_lt = CmpLt %i %slen
-    $f53_dn = MaskNot $f53_lt
-    BrIf $f53_dn 1
-    $f53_si = Add %soff %i
-    $f53_b = RegionLoad u8x1 16 $f53_si
-    $f53_di = Add %c %i
-    RegionStore u8x1 21 $f53_di $f53_b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$f53_c2 = Add %c %slen
-RegionStore i64x1 22 2 $f53_c2
-End $f53_c2
+%c = RegionLoad i64x1 21 2
+$w48_sh = Shl %ss 8
+$w48_sd = BitOr $w48_sh 20
+_ = Call 36($w48_sd, %so, %c, %sl)
+$w48_c2 = Add %c %sl
+RegionStore i64x1 21 2 $w48_c2
+End $w48_c2
 
 # func 54: out_i64
-$fn_54 = Func 54
+$fn_54 = Func 42
 local %val = 0
 local %v = 1
 local %start = 2
@@ -832,15 +580,15 @@ local %hi = 5
 %v = %val
 $f54_z = CmpEq %v 0
 If $f54_z
-  _ = Call 47(48)
+  _ = Call 39(48)
   Return 0
 End
 $f54_neg = CmpLt %v 0
 If $f54_neg
-  _ = Call 47(45)
+  _ = Call 39(45)
   %v = Sub 0 %v
 End
-%start = RegionLoad i64x1 22 2
+%start = RegionLoad i64x1 21 2
 Block
   Loop
     $f54_gt = CmpGt %v 0
@@ -848,12 +596,12 @@ Block
     BrIf $f54_dn 1
     $f54_d = Rem %v 10
     $f54_ch = Add $f54_d 48
-    _ = Call 47($f54_ch)
+    _ = Call 39($f54_ch)
     %v = Div %v 10
     Br 0
   End
 End
-%endp = RegionLoad i64x1 22 2
+%endp = RegionLoad i64x1 21 2
 %lo = %start
 %hi = Sub %endp 1
 Block
@@ -861,10 +609,10 @@ Block
     $f54_lt = CmpLt %lo %hi
     $f54_dn2 = MaskNot $f54_lt
     BrIf $f54_dn2 1
-    $f54_a = RegionLoad u8x1 21 %lo
-    $f54_b = RegionLoad u8x1 21 %hi
-    RegionStore u8x1 21 %lo $f54_b
-    RegionStore u8x1 21 %hi $f54_a
+    $f54_a = RegionLoad u8x1 20 %lo
+    $f54_b = RegionLoad u8x1 20 %hi
+    RegionStore u8x1 20 %lo $f54_b
+    RegionStore u8x1 20 %hi $f54_a
     %lo = Add %lo 1
     %hi = Sub %hi 1
     Br 0
@@ -873,367 +621,231 @@ End
 End 0
 
 # func 55: out_flush
-$fn_55 = Func 55
+$fn_55 = Func 43
 local %fd = 0
-_ = Call 47(10)
-$f55_c = RegionLoad i64x1 22 2
+_ = Call 39(10)
+$f55_c = RegionLoad i64x1 21 2
 $f55_len = Sub $f55_c OUT_BASE
-$f55_rc = Call 34(%fd, OUT_BASE, $f55_len)
+$f55_rc = Call 33(%fd, OUT_BASE, $f55_len)
 End $f55_rc
 
 # func 56: emit_ok_prefix
-$fn_56 = Func 56
-_ = Call 46()
-RegionStore i64x1 22 8 1
-$f56_hid = RegionLoad i64x1 22 7
+$fn_56 = Func 44
+_ = Call 38()
+RegionStore i64x1 21 8 1
+$f56_hid = RegionLoad i64x1 21 7
 $f56_is1 = CmpEq $f56_hid 1
 If $f56_is1
-  _ = Call 48(S_1.off, S_1.len)
-  $f56_idl = RegionLoad i64x1 22 5
-  _ = Call 49(ID_OFF, $f56_idl)
-  _ = Call 48(S_2.off, S_2.len)
+  _ = Call 40(S_1.off, S_1.len)
+  $f56_idl = RegionLoad i64x1 21 5
+  _ = Call 41(20, ID_OFF, $f56_idl)
+  _ = Call 40(S_2.off, S_2.len)
 Else
-  _ = Call 48(S_3.off, S_3.len)
+  _ = Call 40(S_3.off, S_3.len)
 End
 End 0
 
 # func 57: emit_err
-$fn_57 = Func 57
+$fn_57 = Func 45
 local %code = 0
 local %zcode = 1
-local %matched = 2
-_ = Call 46()
-RegionStore i64x1 22 8 0
-$f57_hid = RegionLoad i64x1 22 7
+local %idx = 2
+local %p = 3
+local %i = 4
+local %ln = 5
+_ = Call 38()
+RegionStore i64x1 21 8 0
+$f57_hid = RegionLoad i64x1 21 7
 $f57_is1 = CmpEq $f57_hid 1
 If $f57_is1
-  _ = Call 48(S_1.off, S_1.len)
-  $f57_idl = RegionLoad i64x1 22 5
-  _ = Call 49(ID_OFF, $f57_idl)
-  _ = Call 48(S_4.off, S_4.len)
+  _ = Call 40(S_1.off, S_1.len)
+  $f57_idl = RegionLoad i64x1 21 5
+  _ = Call 41(20, ID_OFF, $f57_idl)
+  _ = Call 40(S_4.off, S_4.len)
 Else
-  _ = Call 48(S_5.off, S_5.len)
+  _ = Call 40(S_5.off, S_5.len)
 End
-_ = Call 54(%code)
-_ = Call 48(S_6.off, S_6.len)
-_ = Call 54(%zcode)
-_ = Call 48(S_7.off, S_7.len)
-%matched = 0
-$f57_e = CmpEq %code -1
-If $f57_e
-  _ = Call 48(S_10.off, S_10.len)
-  %matched = 1
+_ = Call 42(%code)
+_ = Call 40(S_6.off, S_6.len)
+_ = Call 42(%zcode)
+_ = Call 40(S_7.off, S_7.len)
+%idx = Sub 0 %code
+$f57_lo = CmpLt %idx 1
+$f57_hi = CmpGt %idx 15
+$f57_oob = MaskOr $f57_lo $f57_hi
+If $f57_oob
+  %idx = 0
 End
-$f57_e_2 = CmpEq %code -2
-If $f57_e_2
-  _ = Call 48(S_11.off, S_11.len)
-  %matched = 1
+%p = ERR_TBL.off
+%i = 0
+Block
+  Loop
+    $f57_lb = ConstDataLoad u8x1 0 %p
+    %ln = Cast $f57_lb
+    $f57_hit = CmpEq %i %idx
+    If $f57_hit
+      $f57_so = Add %p 1
+      _ = Call 40($f57_so, %ln)
+      Br 2
+    End
+    $f57_p1 = Add %p 1
+    %p = Add $f57_p1 %ln
+    %i = Add %i 1
+    Br 0
+  End
 End
-$f57_e_3 = CmpEq %code -3
-If $f57_e_3
-  _ = Call 48(S_12.off, S_12.len)
-  %matched = 1
-End
-$f57_e_4 = CmpEq %code -4
-If $f57_e_4
-  _ = Call 48(S_13.off, S_13.len)
-  %matched = 1
-End
-$f57_e_5 = CmpEq %code -5
-If $f57_e_5
-  _ = Call 48(S_14.off, S_14.len)
-  %matched = 1
-End
-$f57_e_6 = CmpEq %code -6
-If $f57_e_6
-  _ = Call 48(S_15.off, S_15.len)
-  %matched = 1
-End
-$f57_e_7 = CmpEq %code -7
-If $f57_e_7
-  _ = Call 48(S_16.off, S_16.len)
-  %matched = 1
-End
-$f57_e_8 = CmpEq %code -8
-If $f57_e_8
-  _ = Call 48(S_17.off, S_17.len)
-  %matched = 1
-End
-$f57_e_9 = CmpEq %code -9
-If $f57_e_9
-  _ = Call 48(S_18.off, S_18.len)
-  %matched = 1
-End
-$f57_e_10 = CmpEq %code -10
-If $f57_e_10
-  _ = Call 48(S_19.off, S_19.len)
-  %matched = 1
-End
-$f57_e_11 = CmpEq %code -11
-If $f57_e_11
-  _ = Call 48(S_20.off, S_20.len)
-  %matched = 1
-End
-$f57_e_12 = CmpEq %code -12
-If $f57_e_12
-  _ = Call 48(S_21.off, S_21.len)
-  %matched = 1
-End
-$f57_e_13 = CmpEq %code -13
-If $f57_e_13
-  _ = Call 48(S_22.off, S_22.len)
-  %matched = 1
-End
-$f57_e_14 = CmpEq %code -14
-If $f57_e_14
-  _ = Call 48(S_23.off, S_23.len)
-  %matched = 1
-End
-$f57_e_15 = CmpEq %code -15
-If $f57_e_15
-  _ = Call 48(S_24.off, S_24.len)
-  %matched = 1
-End
-$f57_nm = CmpEq %matched 0
-If $f57_nm
-  _ = Call 48(S_9.off, S_9.len)
-End
-_ = Call 48(S_8.off, S_8.len)
-_ = Call 55(1)
+_ = Call 40(S_8.off, S_8.len)
+_ = Call 43(1)
 End 0
 
 # func 58: jfind
-$fn_58 = Func 58
+$fn_58 = Func 46
 local %obj = 0
 local %koff = 1
 local %klen = 2
-_ = Call 43(%koff, 0, %klen)
+_ = Call 36(25347, %koff, 0, %klen)
 $f58_idx = Call json::obj_find_key(%obj, 0, %klen)
 End $f58_idx
 
 # func 59: jfind2
-$fn_59 = Func 59
+$fn_59 = Func 47
 local %k1o = 0
 local %k1l = 1
 local %k2o = 2
 local %k2l = 3
-$f59_i1 = Call 58(0, %k1o, %k1l)
+$f59_i1 = Call 46(0, %k1o, %k1l)
 $f59_ok = CmpGt $f59_i1 -1
 If $f59_ok
   Return $f59_i1
 End
-$f59_i2 = Call 58(0, %k2o, %k2l)
+$f59_i2 = Call 46(0, %k2o, %k2l)
 End $f59_i2
 
 # func 60: apply_ctx_args
-$fn_60 = Func 60
+$fn_60 = Func 48
 local %args_len = 0
 $f60_has = CmpGt %args_len 0
 If $f60_has
   _ = Call json::init()
-  $f60_rl = RegionLen 1
+  $f60_rl = RegionLen 0
   $f60_lt = CmpLt $f60_rl %args_len
   If $f60_lt
     $f60_d = Sub %args_len $f60_rl
-    _ = RegionGrow 1 $f60_d
+    _ = RegionGrow 0 $f60_d
   End
-  _ = Call 35(ARGS_OFF, 0, %args_len)
+  _ = Call 36(5120, ARGS_OFF, 0, %args_len)
   $f60_nc = Call json::parse(%args_len)
   $f60_ok = CmpGt $f60_nc 0
   If $f60_ok
     $f60_rk = Call json::node_kind(0)
     $f60_is_o = CmpEq $f60_rk KIND_OBJECT
     If $f60_is_o
-      $f60_fi = Call 59(S_25.off, S_25.len, S_25.off, S_25.len)
-      $f60_fok = CmpGt $f60_fi -1
-      If $f60_fok
-        $f60_fk = Call json::node_kind($f60_fi)
-        $f60_fs = CmpEq $f60_fk KIND_STRING
-        If $f60_fs
-          $f60_fl = Call json::unescape_str($f60_fi, JSON_OUT_VAL)
-          $f60_fg = CmpGt $f60_fl -1
-          If $f60_fg
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl)
-            _ = Call zcactx::set_field(1, CTX_SCRATCH, $f60_fl)
-          End
-        End
-      End
-      $f60_fi_2 = Call 59(S_26.off, S_26.len, S_27.off, S_27.len)
-      $f60_fok_2 = CmpGt $f60_fi_2 -1
-      If $f60_fok_2
-        $f60_fk_2 = Call json::node_kind($f60_fi_2)
-        $f60_fs_2 = CmpEq $f60_fk_2 KIND_STRING
-        If $f60_fs_2
-          $f60_fl_2 = Call json::unescape_str($f60_fi_2, JSON_OUT_VAL)
-          $f60_fg_2 = CmpGt $f60_fl_2 -1
-          If $f60_fg_2
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_2)
-            _ = Call zcactx::set_field(2, CTX_SCRATCH, $f60_fl_2)
-          End
-        End
-      End
-      $f60_fi_3 = Call 59(S_28.off, S_28.len, S_29.off, S_29.len)
-      $f60_fok_3 = CmpGt $f60_fi_3 -1
-      If $f60_fok_3
-        $f60_fk_3 = Call json::node_kind($f60_fi_3)
-        $f60_fs_3 = CmpEq $f60_fk_3 KIND_STRING
-        If $f60_fs_3
-          $f60_fl_3 = Call json::unescape_str($f60_fi_3, JSON_OUT_VAL)
-          $f60_fg_3 = CmpGt $f60_fl_3 -1
-          If $f60_fg_3
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_3)
-            _ = Call zcactx::set_field(3, CTX_SCRATCH, $f60_fl_3)
-          End
-        End
-      End
-      $f60_fi_4 = Call 59(S_30.off, S_30.len, S_30.off, S_30.len)
-      $f60_fok_4 = CmpGt $f60_fi_4 -1
-      If $f60_fok_4
-        $f60_fk_4 = Call json::node_kind($f60_fi_4)
-        $f60_fs_4 = CmpEq $f60_fk_4 KIND_STRING
-        If $f60_fs_4
-          $f60_fl_4 = Call json::unescape_str($f60_fi_4, JSON_OUT_VAL)
-          $f60_fg_4 = CmpGt $f60_fl_4 -1
-          If $f60_fg_4
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_4)
-            _ = Call zcactx::set_field(4, CTX_SCRATCH, $f60_fl_4)
-          End
-        End
-      End
-      $f60_fi_5 = Call 59(S_31.off, S_31.len, S_32.off, S_32.len)
-      $f60_fok_5 = CmpGt $f60_fi_5 -1
-      If $f60_fok_5
-        $f60_fk_5 = Call json::node_kind($f60_fi_5)
-        $f60_fs_5 = CmpEq $f60_fk_5 KIND_STRING
-        If $f60_fs_5
-          $f60_fl_5 = Call json::unescape_str($f60_fi_5, JSON_OUT_VAL)
-          $f60_fg_5 = CmpGt $f60_fl_5 -1
-          If $f60_fg_5
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_5)
-            _ = Call zcactx::set_field(5, CTX_SCRATCH, $f60_fl_5)
-          End
-        End
-      End
-      $f60_fi_6 = Call 59(S_33.off, S_33.len, S_34.off, S_34.len)
-      $f60_fok_6 = CmpGt $f60_fi_6 -1
-      If $f60_fok_6
-        $f60_fk_6 = Call json::node_kind($f60_fi_6)
-        $f60_fs_6 = CmpEq $f60_fk_6 KIND_STRING
-        If $f60_fs_6
-          $f60_fl_6 = Call json::unescape_str($f60_fi_6, JSON_OUT_VAL)
-          $f60_fg_6 = CmpGt $f60_fl_6 -1
-          If $f60_fg_6
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_6)
-            _ = Call zcactx::set_field(6, CTX_SCRATCH, $f60_fl_6)
-          End
-        End
-      End
-      $f60_fi_7 = Call 59(S_35.off, S_35.len, S_36.off, S_36.len)
-      $f60_fok_7 = CmpGt $f60_fi_7 -1
-      If $f60_fok_7
-        $f60_fk_7 = Call json::node_kind($f60_fi_7)
-        $f60_fs_7 = CmpEq $f60_fk_7 KIND_STRING
-        If $f60_fs_7
-          $f60_fl_7 = Call json::unescape_str($f60_fi_7, JSON_OUT_VAL)
-          $f60_fg_7 = CmpGt $f60_fl_7 -1
-          If $f60_fg_7
-            _ = Call 38(JSON_OUT_VAL, CTX_SCRATCH, $f60_fl_7)
-            _ = Call zcactx::set_field(7, CTX_SCRATCH, $f60_fl_7)
-          End
-        End
-      End
-      $f60_ii = Call 59(S_37.off, S_37.len, S_38.off, S_38.len)
+      $f60_fi = Call 47(S_25.off, S_25.len, S_25.off, S_25.len)
+      _ = Call 59(1, $f60_fi)
+      $f60_fi_2 = Call 47(S_26.off, S_26.len, S_27.off, S_27.len)
+      _ = Call 59(2, $f60_fi_2)
+      $f60_fi_3 = Call 47(S_28.off, S_28.len, S_29.off, S_29.len)
+      _ = Call 59(3, $f60_fi_3)
+      $f60_fi_4 = Call 47(S_30.off, S_30.len, S_30.off, S_30.len)
+      _ = Call 59(4, $f60_fi_4)
+      $f60_fi_5 = Call 47(S_31.off, S_31.len, S_32.off, S_32.len)
+      _ = Call 59(5, $f60_fi_5)
+      $f60_fi_6 = Call 47(S_33.off, S_33.len, S_34.off, S_34.len)
+      _ = Call 59(6, $f60_fi_6)
+      $f60_fi_7 = Call 47(S_35.off, S_35.len, S_36.off, S_36.len)
+      _ = Call 59(7, $f60_fi_7)
+      $f60_ii = Call 47(S_37.off, S_37.len, S_38.off, S_38.len)
       $f60_iok = CmpGt $f60_ii -1
       If $f60_iok
         $f60_ik = Call json::node_kind($f60_ii)
         $f60_in = CmpEq $f60_ik KIND_NUMBER
         If $f60_in
           $f60_iv = Call json::read_i64($f60_ii)
-          RegionStore i64x1 10 0 $f60_iv
+          RegionStore i64x1 9 0 $f60_iv
         Else
           $f60_it = CmpEq $f60_ik KIND_TRUE
           If $f60_it
-            RegionStore i64x1 10 0 1
+            RegionStore i64x1 9 0 1
           End
           $f60_if_ = CmpEq $f60_ik KIND_FALSE
           If $f60_if_
-            RegionStore i64x1 10 0 0
+            RegionStore i64x1 9 0 0
           End
         End
       End
-      $f60_ii_2 = Call 59(S_39.off, S_39.len, S_40.off, S_40.len)
+      $f60_ii_2 = Call 47(S_39.off, S_39.len, S_40.off, S_40.len)
       $f60_iok_2 = CmpGt $f60_ii_2 -1
       If $f60_iok_2
         $f60_ik_2 = Call json::node_kind($f60_ii_2)
         $f60_in_2 = CmpEq $f60_ik_2 KIND_NUMBER
         If $f60_in_2
           $f60_iv_2 = Call json::read_i64($f60_ii_2)
-          RegionStore i64x1 10 1 $f60_iv_2
+          RegionStore i64x1 9 1 $f60_iv_2
         Else
           $f60_it_2 = CmpEq $f60_ik_2 KIND_TRUE
           If $f60_it_2
-            RegionStore i64x1 10 1 1
+            RegionStore i64x1 9 1 1
           End
           $f60_if__2 = CmpEq $f60_ik_2 KIND_FALSE
           If $f60_if__2
-            RegionStore i64x1 10 1 0
+            RegionStore i64x1 9 1 0
           End
         End
       End
-      $f60_ii_3 = Call 59(S_41.off, S_41.len, S_42.off, S_42.len)
+      $f60_ii_3 = Call 47(S_41.off, S_41.len, S_42.off, S_42.len)
       $f60_iok_3 = CmpGt $f60_ii_3 -1
       If $f60_iok_3
         $f60_ik_3 = Call json::node_kind($f60_ii_3)
         $f60_in_3 = CmpEq $f60_ik_3 KIND_NUMBER
         If $f60_in_3
           $f60_iv_3 = Call json::read_i64($f60_ii_3)
-          RegionStore i64x1 10 2 $f60_iv_3
+          RegionStore i64x1 9 2 $f60_iv_3
         Else
           $f60_it_3 = CmpEq $f60_ik_3 KIND_TRUE
           If $f60_it_3
-            RegionStore i64x1 10 2 1
+            RegionStore i64x1 9 2 1
           End
           $f60_if__3 = CmpEq $f60_ik_3 KIND_FALSE
           If $f60_if__3
-            RegionStore i64x1 10 2 0
+            RegionStore i64x1 9 2 0
           End
         End
       End
-      $f60_ii_4 = Call 59(S_43.off, S_43.len, S_44.off, S_44.len)
+      $f60_ii_4 = Call 47(S_43.off, S_43.len, S_44.off, S_44.len)
       $f60_iok_4 = CmpGt $f60_ii_4 -1
       If $f60_iok_4
         $f60_ik_4 = Call json::node_kind($f60_ii_4)
         $f60_in_4 = CmpEq $f60_ik_4 KIND_NUMBER
         If $f60_in_4
           $f60_iv_4 = Call json::read_i64($f60_ii_4)
-          RegionStore i64x1 10 6 $f60_iv_4
+          RegionStore i64x1 9 6 $f60_iv_4
         Else
           $f60_it_4 = CmpEq $f60_ik_4 KIND_TRUE
           If $f60_it_4
-            RegionStore i64x1 10 6 1
+            RegionStore i64x1 9 6 1
           End
           $f60_if__4 = CmpEq $f60_ik_4 KIND_FALSE
           If $f60_if__4
-            RegionStore i64x1 10 6 0
+            RegionStore i64x1 9 6 0
           End
         End
       End
-      $f60_ci = Call 58(0, S_45.off, S_45.len)
+      $f60_ci = Call 46(0, S_45.off, S_45.len)
       $f60_cok = CmpGt $f60_ci -1
       If $f60_cok
         $f60_co = Call json::node_off($f60_ci)
         $f60_cl = Call json::node_len($f60_ci)
-        _ = Call 39($f60_co, CTX_SCRATCH, $f60_cl)
-        $f60_csp = Call 33(CTX_SCRATCH, $f60_cl)
+        _ = Call 36(8, $f60_co, CTX_SCRATCH, $f60_cl)
+        $f60_csp = Call 32(CTX_SCRATCH, $f60_cl)
         _ = Call zcactx::cookie_load_json($f60_csp)
       End
-      $f60_smi = Call 59(S_46.off, S_46.len, S_47.off, S_47.len)
+      $f60_smi = Call 47(S_46.off, S_46.len, S_47.off, S_47.len)
       $f60_smok = CmpGt $f60_smi -1
       If $f60_smok
         $f60_smo = Call json::node_off($f60_smi)
         $f60_sml = Call json::node_len($f60_smi)
-        _ = Call 39($f60_smo, CTX_SCRATCH, $f60_sml)
-        $f60_smsp = Call 33(CTX_SCRATCH, $f60_sml)
+        _ = Call 36(8, $f60_smo, CTX_SCRATCH, $f60_sml)
+        $f60_smsp = Call 32(CTX_SCRATCH, $f60_sml)
         _ = Call zcactx::service_map_load_json($f60_smsp)
       End
     End
@@ -1242,7 +854,7 @@ End
 End 0
 
 # func 61: handle_request
-$fn_61 = Func 61
+$fn_61 = Func 49
 local %op_len = 0
 local %args_len = 1
 local %rc = 2
@@ -1251,62 +863,53 @@ local %tt = 4
 local %rid_l = 5
 local %strip_off = 6
 local %strip_len = 7
-%op_len = RegionLoad i64x1 22 4
-%args_len = RegionLoad i64x1 22 6
-RegionStore i64x1 13 1 0
-$f61_m_cfg = Call 45(OP_OFF, %op_len, S_48.off, S_48.len)
+%op_len = RegionLoad i64x1 21 4
+%args_len = RegionLoad i64x1 21 6
+RegionStore i64x1 12 1 0
+$f61_m_cfg = Call 37(OP_OFF, %op_len, S_48.off, S_48.len)
 $f61_is_cfg = CmpEq $f61_m_cfg 1
 If $f61_is_cfg
-  _ = Call 60(%args_len)
-  _ = Call 56()
-  _ = Call 48(S_49.off, S_49.len)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 48(%args_len)
+  _ = Call 60(0, S_49.off, S_49.len)
   Return 0
 End
-$f61_m_ck = Call 45(OP_OFF, %op_len, S_50.off, S_50.len)
+$f61_m_ck = Call 37(OP_OFF, %op_len, S_50.off, S_50.len)
 $f61_is_ck = CmpEq $f61_m_ck 1
 If $f61_is_ck
   %rc = Call zcactx::cookie_dump_json(CTX_SCRATCH)
   $f61_neg = CmpLt %rc 0
   If $f61_neg
-    _ = Call 57(%rc, 0)
+    _ = Call 45(%rc, 0)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 52(CTX_SCRATCH, %rc)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(3, CTX_SCRATCH, %rc)
   Return 0
 End
-$f61_m_qrs = Call 45(OP_OFF, %op_len, S_51.off, S_51.len)
+$f61_m_qrs = Call 37(OP_OFF, %op_len, S_51.off, S_51.len)
 $f61_is_qrs = CmpEq $f61_m_qrs 1
 If $f61_is_qrs
-  %rc = Call zcaa::qr_start(0)
+  %rc = Call zcaa::qr_start(1048576)
   $f61_neg_2 = CmpLt %rc 0
   If $f61_neg_2
-    $f61_zc = RegionLoad i64x1 13 1
-    _ = Call 57(%rc, $f61_zc)
+    $f61_zc = RegionLoad i64x1 12 1
+    _ = Call 45(%rc, $f61_zc)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 51(0, %rc)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(2, 1048576, %rc)
   Return 0
 End
-$f61_m_qrp = Call 45(OP_OFF, %op_len, S_52.off, S_52.len)
+$f61_m_qrp = Call 37(OP_OFF, %op_len, S_52.off, S_52.len)
 $f61_is_qrp = CmpEq $f61_m_qrp 1
 If $f61_is_qrp
   %tm = 5000
   $f61_ha = CmpGt %args_len 0
   If $f61_ha
     _ = Call json::init()
-    _ = Call 35(ARGS_OFF, 0, %args_len)
+    _ = Call 36(5120, ARGS_OFF, 0, %args_len)
     $f61_nc = Call json::parse(%args_len)
     $f61_ok = CmpGt $f61_nc 0
     If $f61_ok
-      $f61_ti = Call 59(S_53.off, S_53.len, S_54.off, S_54.len)
+      $f61_ti = Call 47(S_53.off, S_53.len, S_54.off, S_54.len)
       $f61_tok = CmpGt $f61_ti -1
       If $f61_tok
         $f61_tv = Call json::read_i64($f61_ti)
@@ -1318,86 +921,80 @@ If $f61_is_qrp
       End
     End
   End
-  %rc = Call zcaa::qr_poll_step(%tm, 0)
+  %rc = Call zcaa::qr_poll_step(%tm, 1048576)
   $f61_neg_3 = CmpLt %rc 0
   If $f61_neg_3
-    $f61_zc_2 = RegionLoad i64x1 13 1
-    _ = Call 57(%rc, $f61_zc_2)
+    $f61_zc_2 = RegionLoad i64x1 12 1
+    _ = Call 45(%rc, $f61_zc_2)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 48(S_55.off, S_55.len)
-  _ = Call 54(%rc)
-  _ = Call 48(S_56.off, S_56.len)
-  $f61_ioff = RegionLoad i64x1 15 2
-  $f61_ilen = RegionLoad i64x1 15 3
+  _ = Call 44()
+  _ = Call 40(S_55.off, S_55.len)
+  _ = Call 42(%rc)
+  _ = Call 40(S_56.off, S_56.len)
+  $f61_ioff = RegionLoad i64x1 14 2
+  $f61_ilen = RegionLoad i64x1 14 3
   $f61_hi = CmpGt $f61_ilen 0
   If $f61_hi
-    _ = Call 51($f61_ioff, $f61_ilen)
+    _ = Call 41(13, $f61_ioff, $f61_ilen)
   Else
-    _ = Call 48(S_57.off, S_57.len)
+    _ = Call 40(S_57.off, S_57.len)
   End
-  _ = Call 47(125)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 39(125)
+  _ = Call 39(125)
+  _ = Call 43(1)
   Return 0
 End
-$f61_m_qra = Call 45(OP_OFF, %op_len, S_58.off, S_58.len)
+$f61_m_qra = Call 37(OP_OFF, %op_len, S_58.off, S_58.len)
 $f61_is_qra = CmpEq $f61_m_qra 1
 If $f61_is_qra
   _ = Call zcaa::qr_abort()
-  _ = Call 56()
-  _ = Call 48(S_59.off, S_59.len)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(0, S_59.off, S_59.len)
   Return 0
 End
-$f61_m_lc = Call 45(OP_OFF, %op_len, S_60.off, S_60.len)
+$f61_m_lc = Call 37(OP_OFF, %op_len, S_60.off, S_60.len)
 $f61_is_lc = CmpEq $f61_m_lc 1
 If $f61_is_lc
-  _ = Call 60(%args_len)
-  %rc = Call zcaa::login_cookie(0)
+  _ = Call 48(%args_len)
+  %rc = Call zcaa::login_cookie(1048576)
   $f61_neg_4 = CmpLt %rc 0
   If $f61_neg_4
-    $f61_zc_3 = RegionLoad i64x1 13 1
-    _ = Call 57(%rc, $f61_zc_3)
+    $f61_zc_3 = RegionLoad i64x1 12 1
+    _ = Call 45(%rc, $f61_zc_3)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 51(0, %rc)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(2, 1048576, %rc)
   Return 0
 End
-$f61_m_wsc = Call 45(OP_OFF, %op_len, S_61.off, S_61.len)
+$f61_m_wsc = Call 37(OP_OFF, %op_len, S_61.off, S_61.len)
 $f61_is_wsc = CmpEq $f61_m_wsc 1
 If $f61_is_wsc
   %rc = Call zcaws::connect()
   $f61_neg_5 = CmpLt %rc 0
   If $f61_neg_5
-    _ = Call 57(%rc, 0)
+    _ = Call 45(%rc, 0)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 48(S_62.off, S_62.len)
-  _ = Call 54(%rc)
-  _ = Call 47(125)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 44()
+  _ = Call 40(S_62.off, S_62.len)
+  _ = Call 42(%rc)
+  _ = Call 39(125)
+  _ = Call 39(125)
+  _ = Call 43(1)
   Return 0
 End
-$f61_m_wsd = Call 45(OP_OFF, %op_len, S_63.off, S_63.len)
+$f61_m_wsd = Call 37(OP_OFF, %op_len, S_63.off, S_63.len)
 $f61_is_wsd = CmpEq $f61_m_wsd 1
 If $f61_is_wsd
   %tm = 1000
   $f61_ha_2 = CmpGt %args_len 0
   If $f61_ha_2
     _ = Call json::init()
-    _ = Call 35(ARGS_OFF, 0, %args_len)
+    _ = Call 36(5120, ARGS_OFF, 0, %args_len)
     $f61_nc_2 = Call json::parse(%args_len)
     $f61_ok_2 = CmpGt $f61_nc_2 0
     If $f61_ok_2
-      $f61_ci = Call 58(0, S_65.off, S_65.len)
+      $f61_ci = Call 46(0, S_65.off, S_65.len)
       $f61_cok = CmpGt $f61_ci -1
       If $f61_cok
         $f61_cv = Call json::read_i64($f61_ci)
@@ -1410,13 +1007,10 @@ If $f61_is_wsd
     End
   End
   _ = Call zcaws::disconnect(%tm)
-  _ = Call 56()
-  _ = Call 48(S_64.off, S_64.len)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(0, S_64.off, S_64.len)
   Return 0
 End
-$f61_m_wo = Call 45(OP_OFF, %op_len, S_66.off, S_66.len)
+$f61_m_wo = Call 37(OP_OFF, %op_len, S_66.off, S_66.len)
 $f61_is_wo = CmpEq $f61_m_wo 1
 If $f61_is_wo
   %tt = 0
@@ -1424,11 +1018,11 @@ If $f61_is_wo
   $f61_ha_3 = CmpGt %args_len 0
   If $f61_ha_3
     _ = Call json::init()
-    _ = Call 35(ARGS_OFF, 0, %args_len)
+    _ = Call 36(5120, ARGS_OFF, 0, %args_len)
     $f61_nc_3 = Call json::parse(%args_len)
     $f61_ok_3 = CmpGt $f61_nc_3 0
     If $f61_ok_3
-      $f61_tti = Call 59(S_68.off, S_68.len, S_69.off, S_69.len)
+      $f61_tti = Call 47(S_68.off, S_68.len, S_69.off, S_69.len)
       $f61_ttok = CmpGt $f61_tti -1
       If $f61_ttok
         $f61_ttv = Call json::read_i64($f61_tti)
@@ -1438,7 +1032,7 @@ If $f61_is_wo
           %tt = $f61_ttv
         End
       End
-      $f61_ri = Call 59(S_70.off, S_70.len, S_71.off, S_71.len)
+      $f61_ri = Call 47(S_70.off, S_70.len, S_71.off, S_71.len)
       $f61_rok = CmpGt $f61_ri -1
       If $f61_rok
         $f61_rk = Call json::node_kind($f61_ri)
@@ -1447,27 +1041,24 @@ If $f61_is_wo
           $f61_rl = Call json::unescape_str($f61_ri, JSON_OUT_VAL)
           $f61_rg = CmpGt $f61_rl 0
           If $f61_rg
-            _ = Call 40(JSON_OUT_VAL, 0, $f61_rl)
+            _ = Call 36(783, JSON_OUT_VAL, 0, $f61_rl)
             %rid_l = $f61_rl
           End
         End
       End
     End
   End
-  $f61_rsp = Call 33(0, %rid_l)
+  $f61_rsp = Call 32(0, %rid_l)
   %rc = Call zcaws::request_old_messages(%tt, $f61_rsp)
   $f61_neg_6 = CmpLt %rc 0
   If $f61_neg_6
-    _ = Call 57(%rc, 0)
+    _ = Call 45(%rc, 0)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 48(S_72.off, S_72.len)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(0, S_72.off, S_72.len)
   Return 0
 End
-$f61_m_wo_2 = Call 45(OP_OFF, %op_len, S_67.off, S_67.len)
+$f61_m_wo_2 = Call 37(OP_OFF, %op_len, S_67.off, S_67.len)
 $f61_is_wo_2 = CmpEq $f61_m_wo_2 1
 If $f61_is_wo_2
   %tt = 0
@@ -1475,11 +1066,11 @@ If $f61_is_wo_2
   $f61_ha_4 = CmpGt %args_len 0
   If $f61_ha_4
     _ = Call json::init()
-    _ = Call 35(ARGS_OFF, 0, %args_len)
+    _ = Call 36(5120, ARGS_OFF, 0, %args_len)
     $f61_nc_4 = Call json::parse(%args_len)
     $f61_ok_4 = CmpGt $f61_nc_4 0
     If $f61_ok_4
-      $f61_tti_2 = Call 59(S_68.off, S_68.len, S_69.off, S_69.len)
+      $f61_tti_2 = Call 47(S_68.off, S_68.len, S_69.off, S_69.len)
       $f61_ttok_2 = CmpGt $f61_tti_2 -1
       If $f61_ttok_2
         $f61_ttv_2 = Call json::read_i64($f61_tti_2)
@@ -1489,7 +1080,7 @@ If $f61_is_wo_2
           %tt = $f61_ttv_2
         End
       End
-      $f61_ri_2 = Call 59(S_70.off, S_70.len, S_71.off, S_71.len)
+      $f61_ri_2 = Call 47(S_70.off, S_70.len, S_71.off, S_71.len)
       $f61_rok_2 = CmpGt $f61_ri_2 -1
       If $f61_rok_2
         $f61_rk_2 = Call json::node_kind($f61_ri_2)
@@ -1498,31 +1089,28 @@ If $f61_is_wo_2
           $f61_rl_2 = Call json::unescape_str($f61_ri_2, JSON_OUT_VAL)
           $f61_rg_2 = CmpGt $f61_rl_2 0
           If $f61_rg_2
-            _ = Call 40(JSON_OUT_VAL, 0, $f61_rl_2)
+            _ = Call 36(783, JSON_OUT_VAL, 0, $f61_rl_2)
             %rid_l = $f61_rl_2
           End
         End
       End
     End
   End
-  $f61_rsp_2 = Call 33(0, %rid_l)
+  $f61_rsp_2 = Call 32(0, %rid_l)
   %rc = Call zcaws::request_old_reactions(%tt, $f61_rsp_2)
   $f61_neg_7 = CmpLt %rc 0
   If $f61_neg_7
-    _ = Call 57(%rc, 0)
+    _ = Call 45(%rc, 0)
     Return %rc
   End
-  _ = Call 56()
-  _ = Call 48(S_72.off, S_72.len)
-  _ = Call 47(125)
-  _ = Call 55(1)
+  _ = Call 60(0, S_72.off, S_72.len)
   Return 0
 End
 %strip_off = OP_OFF
 %strip_len = %op_len
 $f61_gt4 = CmpGt %op_len 4
 If $f61_gt4
-  $f61_is_zd = Call 45(OP_OFF, 4, S_73.off, 4)
+  $f61_is_zd = Call 37(OP_OFF, 4, S_73.off, 4)
   $f61_zd1 = CmpEq $f61_is_zd 1
   If $f61_zd1
     %strip_off = Add OP_OFF 4
@@ -1533,62 +1121,62 @@ $f61_op_bad = CmpLt %strip_len 1
 $f61_op_big = CmpGt %strip_len 255
 $f61_ob = MaskOr $f61_op_bad $f61_op_big
 If $f61_ob
-  _ = Call 57(ZCA_ERR_INVALID_ARG, 0)
+  _ = Call 45(ZCA_ERR_INVALID_ARG, 0)
   Return ZCA_ERR_INVALID_ARG
 End
-_ = Call 41(%strip_off, 0, %strip_len)
+_ = Call 36(5137, %strip_off, 0, %strip_len)
 $f61_has_a = CmpGt %args_len 0
 If $f61_has_a
-  _ = Call 41(ARGS_OFF, 256, %args_len)
+  _ = Call 36(5137, ARGS_OFF, 256, %args_len)
 End
-$f61_op_sp = Call 33(0, %strip_len)
-$f61_ar_sp = Call 33(256, %args_len)
+$f61_op_sp = Call 32(0, %strip_len)
+$f61_ar_sp = Call 32(256, %args_len)
 %rc = Call zcaapi::dispatch($f61_op_sp, $f61_ar_sp, 0)
 $f61_neg_8 = CmpLt %rc 0
 If $f61_neg_8
-  $f61_zc_4 = RegionLoad i64x1 13 1
-  _ = Call 57(%rc, $f61_zc_4)
+  $f61_zc_4 = RegionLoad i64x1 12 1
+  _ = Call 45(%rc, $f61_zc_4)
   Return %rc
 End
-_ = Call 56()
+_ = Call 44()
 $f61_pos = CmpGt %rc 0
 If $f61_pos
-  _ = Call 50(0, %rc)
+  _ = Call 41(18, 0, %rc)
 Else
-  _ = Call 48(S_57.off, S_57.len)
+  _ = Call 40(S_57.off, S_57.len)
 End
-_ = Call 47(125)
-_ = Call 55(1)
+_ = Call 39(125)
+_ = Call 43(1)
 End 0
 
 # func 62: process_ndjson_line
-$fn_62 = Func 62
+$fn_62 = Func 50
 local %line_off = 0
 local %line_len = 1
-RegionStore i64x1 22 7 0
-RegionStore i64x1 22 5 0
+RegionStore i64x1 21 7 0
+RegionStore i64x1 21 5 0
 _ = Call json::init()
-$f62_rl = RegionLen 1
+$f62_rl = RegionLen 0
 $f62_lt = CmpLt $f62_rl %line_len
 If $f62_lt
   $f62_d = Sub %line_len $f62_rl
-  _ = RegionGrow 1 $f62_d
+  _ = RegionGrow 0 $f62_d
 End
-_ = Call 35(%line_off, 0, %line_len)
+_ = Call 36(5120, %line_off, 0, %line_len)
 $f62_nc = Call json::parse(%line_len)
 $f62_bad = CmpLt $f62_nc 1
 If $f62_bad
-  _ = Call 57(ZCA_ERR_JSON, 0)
+  _ = Call 45(ZCA_ERR_JSON, 0)
   Return ZCA_ERR_JSON
 End
 $f62_rk = Call json::node_kind(0)
 $f62_no = CmpEq $f62_rk KIND_OBJECT
 $f62_nno = MaskNot $f62_no
 If $f62_nno
-  _ = Call 57(ZCA_ERR_JSON, 0)
+  _ = Call 45(ZCA_ERR_JSON, 0)
   Return ZCA_ERR_JSON
 End
-$f62_idi = Call 58(0, S_74.off, S_74.len)
+$f62_idi = Call 46(0, S_74.off, S_74.len)
 $f62_has_id = CmpGt $f62_idi -1
 If $f62_has_id
   $f62_ik = Call json::node_kind($f62_idi)
@@ -1598,44 +1186,44 @@ If $f62_has_id
   If $f62_is_s
     $f62_io2 = Sub $f62_io 1
     $f62_il2 = Add $f62_il 2
-    _ = Call 36($f62_io2, ID_OFF, $f62_il2)
-    RegionStore i64x1 22 5 $f62_il2
+    _ = Call 36(20, $f62_io2, ID_OFF, $f62_il2)
+    RegionStore i64x1 21 5 $f62_il2
   Else
-    _ = Call 36($f62_io, ID_OFF, $f62_il)
-    RegionStore i64x1 22 5 $f62_il
+    _ = Call 36(20, $f62_io, ID_OFF, $f62_il)
+    RegionStore i64x1 21 5 $f62_il
   End
-  RegionStore i64x1 22 7 1
+  RegionStore i64x1 21 7 1
 End
-$f62_opi = Call 58(0, S_75.off, S_75.len)
+$f62_opi = Call 46(0, S_75.off, S_75.len)
 $f62_op_miss = CmpLt $f62_opi 0
 If $f62_op_miss
-  _ = Call 57(ZCA_ERR_INVALID_ARG, 0)
+  _ = Call 45(ZCA_ERR_INVALID_ARG, 0)
   Return ZCA_ERR_INVALID_ARG
 End
 $f62_opl = Call json::unescape_str($f62_opi, JSON_OUT_VAL)
 $f62_op_b = CmpLt $f62_opl 1
 If $f62_op_b
-  _ = Call 57(ZCA_ERR_INVALID_ARG, 0)
+  _ = Call 45(ZCA_ERR_INVALID_ARG, 0)
   Return ZCA_ERR_INVALID_ARG
 End
-_ = Call 37(JSON_OUT_VAL, OP_OFF, $f62_opl)
-RegionStore i64x1 22 4 $f62_opl
-$f62_ari = Call 58(0, S_76.off, S_76.len)
+_ = Call 36(788, JSON_OUT_VAL, OP_OFF, $f62_opl)
+RegionStore i64x1 21 4 $f62_opl
+$f62_ari = Call 46(0, S_76.off, S_76.len)
 $f62_has_ar = CmpGt $f62_ari -1
 If $f62_has_ar
   $f62_ao = Call json::node_off($f62_ari)
   $f62_al = Call json::node_len($f62_ari)
-  _ = Call 36($f62_ao, ARGS_OFF, $f62_al)
-  RegionStore i64x1 22 6 $f62_al
+  _ = Call 36(20, $f62_ao, ARGS_OFF, $f62_al)
+  RegionStore i64x1 21 6 $f62_al
 Else
-  _ = Call 44(S_77.off, ARGS_OFF, S_77.len)
-  RegionStore i64x1 22 6 S_77.len
+  _ = Call 36(25364, S_77.off, ARGS_OFF, S_77.len)
+  RegionStore i64x1 21 6 S_77.len
 End
-$f62_rc = Call 61()
+$f62_rc = Call 49()
 End $f62_rc
 
 # func 63: drain_ws_events
-$fn_63 = Func 63
+$fn_63 = Func 51
 local %n = 0
 local %rc = 1
 $f63_wfd = Call zcaws::get_fd()
@@ -1656,96 +1244,108 @@ Block
     End
     $f63_gt0 = CmpGt %rc 0
     If $f63_gt0
-      _ = Call 46()
-      _ = Call 48(S_78.off, S_78.len)
-      _ = Call 53(0, %rc)
-      _ = Call 47(125)
-      _ = Call 55(1)
+      _ = Call 38()
+      _ = Call 40(S_78.off, S_78.len)
+      _ = Call 41(15, 0, %rc)
+      _ = Call 39(125)
+      _ = Call 43(1)
       %n = Add %n 1
       Br 1
     End
-    $f63_cc = RegionLoad i64x1 17 4
-    _ = Call 46()
-    _ = Call 48(S_78.off, S_78.len)
-    _ = Call 48(S_79.off, S_79.len)
-    _ = Call 54($f63_cc)
-    _ = Call 48(S_80.off, S_80.len)
-    _ = Call 54(%rc)
-    _ = Call 47(125)
-    _ = Call 47(125)
-    _ = Call 55(1)
+    $f63_clen = RegionLoad i64x1 16 18
+    $f63_has_cj = CmpGt $f63_clen 0
+    If $f63_has_cj
+      _ = Call 38()
+      _ = Call 40(S_78.off, S_78.len)
+      _ = Call 41(15, 0, $f63_clen)
+      _ = Call 39(125)
+      _ = Call 43(1)
+    Else
+      $f63_cc = RegionLoad i64x1 16 4
+      _ = Call 38()
+      _ = Call 40(S_78.off, S_78.len)
+      _ = Call 40(S_79.off, S_79.len)
+      _ = Call 42($f63_cc)
+      _ = Call 40(S_80.off, S_80.len)
+      _ = Call 42(%rc)
+      _ = Call 39(125)
+      _ = Call 39(125)
+      _ = Call 43(1)
+    End
     Br 1
   End
 End
 End %n
 
 # func 64: setup_signalfd
-$fn_64 = Func 64
+$fn_64 = Func 52
 local %sfd = 0
 $f64_c13 = ConstI64 13
 $f64_c1 = ConstI64 1
 _ = FfiCall i64x1 a=1 b=$f64_c13 c=$f64_c1 d=none
 $f64_sso = ConstI64 SIGSET_OFF
 $f64_ssl = ConstI64 128
-$f64_p_set = FfiBuf i64x1 a=21 b=ptr_mut c=$f64_sso d=$f64_ssl
+$f64_p_set = FfiBuf i64x1 a=20 b=ptr_mut c=$f64_sso d=$f64_ssl
 _ = FfiCall i64x1 a=2 b=$f64_p_set c=none d=none
 $f64_c2 = ConstI64 2
-$f64_p_set2 = FfiBuf i64x1 a=21 b=ptr_mut c=$f64_sso d=$f64_ssl
+$f64_p_set2 = FfiBuf i64x1 a=20 b=ptr_mut c=$f64_sso d=$f64_ssl
 _ = FfiCall i64x1 a=3 b=$f64_p_set2 c=$f64_c2 d=none
 $f64_c15 = ConstI64 15
-$f64_p_set3 = FfiBuf i64x1 a=21 b=ptr_mut c=$f64_sso d=$f64_ssl
+$f64_p_set3 = FfiBuf i64x1 a=20 b=ptr_mut c=$f64_sso d=$f64_ssl
 _ = FfiCall i64x1 a=3 b=$f64_p_set3 c=$f64_c15 d=none
-RegionLease u8x1 21
+RegionLease u8x1 20
 $f64_c0 = ConstI64 0
 $f64_cn1 = ConstI64 -1
-$f64_p_ro = FfiBuf i64x1 a=21 b=ptr_ro c=$f64_sso d=$f64_ssl
-$f64_p_null = FfiBuf i64x1 a=22 b=ptr_mut c=$f64_cn1 d=$f64_c0
+$f64_p_ro = FfiBuf i64x1 a=20 b=ptr_ro c=$f64_sso d=$f64_ssl
+$f64_p_null = FfiBuf i64x1 a=21 b=ptr_mut c=$f64_cn1 d=$f64_c0
 _ = FfiCall i64x1 a=4 b=$f64_c0 c=$f64_p_ro d=$f64_p_null
 $f64_sfd_flags = ConstI64 526336
-$f64_p_ro2 = FfiBuf i64x1 a=21 b=ptr_ro c=$f64_sso d=$f64_ssl
-%sfd = FfiCall i64x1 a=5 b=$f64_cn1 c=$f64_p_ro2 d=$f64_sfd_flags
-RegionEndLease u8x1 21
-RegionStore i64x1 22 1 %sfd
+$f64_p_ro2 = FfiBuf i64x1 a=20 b=ptr_ro c=$f64_sso d=$f64_ssl
+$f64_sfd_raw = FfiCall i64x1 a=5 b=$f64_cn1 c=$f64_p_ro2 d=$f64_sfd_flags
+$f64_sfd_sh = Shl $f64_sfd_raw 32
+%sfd = ShrS $f64_sfd_sh 32
+RegionEndLease u8x1 20
+RegionStore i64x1 21 1 %sfd
 End %sfd
 
 # func 65: st_le32
-$fn_65 = Func 65
+$fn_65 = Func 53
 local %off = 0
 local %val = 1
 $f65_b0 = Cast u8x1 %val
-RegionStore u8x1 21 %off $f65_b0
+RegionStore u8x1 20 %off $f65_b0
 $f65_s1 = ShrU %val 8
 $f65_b1 = Cast u8x1 $f65_s1
 $f65_o1 = Add %off 1
-RegionStore u8x1 21 $f65_o1 $f65_b1
+RegionStore u8x1 20 $f65_o1 $f65_b1
 $f65_s2 = ShrU %val 16
 $f65_b2 = Cast u8x1 $f65_s2
 $f65_o2 = Add %off 2
-RegionStore u8x1 21 $f65_o2 $f65_b2
+RegionStore u8x1 20 $f65_o2 $f65_b2
 $f65_s3 = ShrU %val 24
 $f65_b3 = Cast u8x1 $f65_s3
 $f65_o3 = Add %off 3
-RegionStore u8x1 21 $f65_o3 $f65_b3
+RegionStore u8x1 20 $f65_o3 $f65_b3
 End 0
 
 # func 66: st_le16
-$fn_66 = Func 66
+$fn_66 = Func 54
 local %off = 0
 local %val = 1
 $f66_b0 = Cast u8x1 %val
-RegionStore u8x1 21 %off $f66_b0
+RegionStore u8x1 20 %off $f66_b0
 $f66_s1 = ShrU %val 8
 $f66_b1 = Cast u8x1 $f66_s1
 $f66_o1 = Add %off 1
-RegionStore u8x1 21 $f66_o1 $f66_b1
+RegionStore u8x1 20 $f66_o1 $f66_b1
 End 0
 
 # func 67: ld_le16
-$fn_67 = Func 67
+$fn_67 = Func 55
 local %off = 0
-$f67_b0 = RegionLoad u8x1 21 %off
+$f67_b0 = RegionLoad u8x1 20 %off
 $f67_o1 = Add %off 1
-$f67_b1 = RegionLoad u8x1 21 $f67_o1
+$f67_b1 = RegionLoad u8x1 20 $f67_o1
 $f67_i0 = Cast $f67_b0
 $f67_i1 = Cast $f67_b1
 $f67_hi = Shl $f67_i1 8
@@ -1753,24 +1353,24 @@ $f67_r = BitOr $f67_i0 $f67_hi
 End $f67_r
 
 # func 68: cleanup
-$fn_68 = Func 68
+$fn_68 = Func 56
 $f68_wfd = Call zcaws::get_fd()
 $f68_has_ws = CmpGt $f68_wfd -1
 If $f68_has_ws
   _ = Call zcaws::disconnect(1000)
 End
-$f68_sfd = RegionLoad i64x1 22 1
+$f68_sfd = RegionLoad i64x1 21 1
 $f68_has_s = CmpGt $f68_sfd -1
 If $f68_has_s
   _ = FfiCall i64x1 a=6 b=$f68_sfd c=none d=none
-  RegionStore i64x1 22 1 -1
+  RegionStore i64x1 21 1 -1
 End
 _ = Call zcac::zero_keys()
 _ = Call zcactx::reset()
 End 0
 
 # func 69: run_stdio_loop
-$fn_69 = Func 69
+$fn_69 = Func 57
 local %sfd = 0
 local %wfd = 1
 local %nfds = 2
@@ -1779,82 +1379,92 @@ local %in_len = 4
 local %scan = 5
 local %lstart = 6
 local %llen = 7
-%sfd = Call 64()
-RegionStore i64x1 22 0 0
-RegionStore i64x1 22 3 0
+%sfd = Call 52()
+RegionStore i64x1 21 0 0
+RegionStore i64x1 21 3 0
 Block
   Loop
-    $f69_st = RegionLoad i64x1 22 3
+    $f69_st = RegionLoad i64x1 21 3
     $f69_stop = CmpEq $f69_st 1
     BrIf $f69_stop 1
-    _ = Call 63()
+    _ = Call 51()
     %wfd = Call zcaws::get_fd()
-    _ = Call 65(POLLFD_OFF, 0)
+    _ = Call 53(POLLFD_OFF, 0)
     $f69_e0 = Add POLLFD_OFF 4
-    _ = Call 66($f69_e0, 1)
+    _ = Call 54($f69_e0, 1)
     $f69_r0 = Add POLLFD_OFF 6
-    _ = Call 66($f69_r0, 0)
+    _ = Call 54($f69_r0, 0)
     $f69_has_s = CmpGt %sfd -1
     If $f69_has_s
       $f69_f1 = Add POLLFD_OFF 8
-      _ = Call 65($f69_f1, %sfd)
+      _ = Call 53($f69_f1, %sfd)
       $f69_e1 = Add POLLFD_OFF 12
-      _ = Call 66($f69_e1, 1)
+      _ = Call 54($f69_e1, 1)
       $f69_r1 = Add POLLFD_OFF 14
-      _ = Call 66($f69_r1, 0)
+      _ = Call 54($f69_r1, 0)
       %nfds = 2
     Else
       %nfds = 1
     End
     $f69_ws_on = CmpGt %wfd -1
     If $f69_ws_on
-      %tmo = 10
+      $f69_wo = Mul %nfds 8
+      $f69_wf = Add POLLFD_OFF $f69_wo
+      _ = Call 53($f69_wf, %wfd)
+      $f69_we = Add $f69_wf 4
+      _ = Call 54($f69_we, 1)
+      $f69_wr = Add $f69_wf 6
+      _ = Call 54($f69_wr, 0)
+      %nfds = Add %nfds 1
+      %tmo = 1000
     Else
       %tmo = 200
     End
     $f69_pfo = ConstI64 POLLFD_OFF
-    $f69_pfl = ConstI64 16
-    $f69_p_pf = FfiBuf i64x1 a=21 b=ptr_mut c=$f69_pfo d=$f69_pfl
+    $f69_pfl = ConstI64 24
+    $f69_p_pf = FfiBuf i64x1 a=20 b=ptr_mut c=$f69_pfo d=$f69_pfl
     $f69_nf_v = Add %nfds 0
     $f69_tm_v = Add %tmo 0
-    $f69_prc = FfiCall i64x1 a=0 b=$f69_p_pf c=$f69_nf_v d=$f69_tm_v
+    $f69_prc_raw = FfiCall i64x1 a=0 b=$f69_p_pf c=$f69_nf_v d=$f69_tm_v
+    $f69_prc_sh = Shl $f69_prc_raw 32
+    $f69_prc = ShrS $f69_prc_sh 32
     $f69_pgt = CmpGt $f69_prc 0
     If $f69_pgt
       If $f69_has_s
         $f69_r1o = Add POLLFD_OFF 14
-        $f69_rev1 = Call 67($f69_r1o)
+        $f69_rev1 = Call 55($f69_r1o)
         $f69_sig_hit = BitAnd $f69_rev1 1
         $f69_sh = CmpGt $f69_sig_hit 0
         If $f69_sh
           $f69_sio = ConstI64 SIGINFO_OFF
           $f69_sil = ConstI64 128
-          $f69_p_si = FfiBuf i64x1 a=21 b=ptr_mut c=$f69_sio d=$f69_sil
+          $f69_p_si = FfiBuf i64x1 a=20 b=ptr_mut c=$f69_sio d=$f69_sil
           $f69_sf_v = Add %sfd 0
           _ = FfiCall i64x1 a=7 b=$f69_sf_v c=$f69_p_si d=$f69_sil
-          RegionStore i64x1 22 3 1
+          RegionStore i64x1 21 3 1
           Br 4
         End
       End
       $f69_r0o = Add POLLFD_OFF 6
-      $f69_rev0 = Call 67($f69_r0o)
+      $f69_rev0 = Call 55($f69_r0o)
       $f69_in_hit = BitAnd $f69_rev0 25
       $f69_ih = CmpGt $f69_in_hit 0
       If $f69_ih
-        %in_len = RegionLoad i64x1 22 0
+        %in_len = RegionLoad i64x1 21 0
         $f69_space = Sub STDIN_MAX %in_len
         $f69_cap_r = CmpGt $f69_space 65536
         If $f69_cap_r
           $f69_to_rd = ConstI64 65536
           $f69_fd0 = ConstI64 0
           $f69_il_v = Add %in_len 0
-          $f69_nr = SysRead i64x1 a=$f69_fd0 b=21 c=$f69_il_v d=$f69_to_rd
+          $f69_nr = SysRead i64x1 a=$f69_fd0 b=20 c=$f69_il_v d=$f69_to_rd
           $f69_is_eof = CmpEq $f69_nr 0
           If $f69_is_eof
             $f69_has_rem = CmpGt %in_len 0
             If $f69_has_rem
-              _ = Call 62(0, %in_len)
+              _ = Call 50(0, %in_len)
             End
-            RegionStore i64x1 22 3 1
+            RegionStore i64x1 21 3 1
             Br 5
           End
           $f69_gt_nr = CmpGt $f69_nr 0
@@ -1866,10 +1476,10 @@ Block
           If $f69_sp_pos
             $f69_fd0b = ConstI64 0
             $f69_il_v2 = Add %in_len 0
-            $f69_nr2 = SysRead i64x1 a=$f69_fd0b b=21 c=$f69_il_v2 d=$f69_space
+            $f69_nr2 = SysRead i64x1 a=$f69_fd0b b=20 c=$f69_il_v2 d=$f69_space
             $f69_is_eof2 = CmpEq $f69_nr2 0
             If $f69_is_eof2
-              RegionStore i64x1 22 3 1
+              RegionStore i64x1 21 3 1
               Br 6
             End
             $f69_gt_nr2 = CmpGt $f69_nr2 0
@@ -1885,7 +1495,7 @@ Block
             $f69_slt = CmpLt %scan %in_len
             $f69_sdn = MaskNot $f69_slt
             BrIf $f69_sdn 1
-            $f69_ch = RegionLoad u8x1 21 %scan
+            $f69_ch = RegionLoad u8x1 20 %scan
             $f69_ci = Cast $f69_ch
             $f69_is_nl = CmpEq $f69_ci 10
             If $f69_is_nl
@@ -1893,7 +1503,7 @@ Block
               $f69_lpos = CmpGt %llen 0
               If $f69_lpos
                 $f69_last_o = Sub %scan 1
-                $f69_last_b = RegionLoad u8x1 21 $f69_last_o
+                $f69_last_b = RegionLoad u8x1 20 $f69_last_o
                 $f69_last_i = Cast $f69_last_b
                 $f69_is_cr = CmpEq $f69_last_i 13
                 If $f69_is_cr
@@ -1902,7 +1512,7 @@ Block
               End
               $f69_lpos2 = CmpGt %llen 0
               If $f69_lpos2
-                _ = Call 62(%lstart, %llen)
+                _ = Call 50(%lstart, %llen)
               End
               %lstart = Add %scan 1
             End
@@ -1915,9 +1525,9 @@ Block
         $f69_has_r = CmpGt $f69_rem 0
         $f69_do_mv = MaskAnd $f69_need_mv $f69_has_r
         If $f69_do_mv
-          _ = Call 42(%lstart, 0, $f69_rem)
+          _ = Call 36(5140, %lstart, 0, $f69_rem)
         End
-        RegionStore i64x1 22 0 $f69_rem
+        RegionStore i64x1 21 0 $f69_rem
       End
     End
     Br 0
@@ -1931,80 +1541,80 @@ local %argc = 0
 local %a0_len = 1
 local %a1_len = 2
 local %a2_len = 3
-_ = RegionNew u8x1 21 W_BUF_SIZE
-_ = RegionNew i64x1 22 64
-RegionStore i64x1 22 1 -1
+_ = RegionNew u8x1 20 W_BUF_SIZE
+_ = RegionNew i64x1 21 64
+RegionStore i64x1 21 1 -1
 _ = Call json::init()
 _ = Call zcac::init()
 _ = Call zcactx::init()
+_ = Call zcaws::init()
 _ = Call zcah::init()
 _ = Call zcaa::init()
-_ = Call zcaws::init()
 _ = Call zcaapi::init()
 %argc = SysArgc
 $f70_no_args = CmpEq %argc 0
 If $f70_no_args
-  _ = Call 69()
-  _ = Call 68()
+  _ = Call 57()
+  _ = Call 56()
   SysExit 0
   Return 0
 End
 $f70_i0 = ConstI64 0
 $f70_opo = ConstI64 OP_OFF
 $f70_m4k = ConstI64 4096
-$f70_a0r = SysArgv i64x1 a=$f70_i0 b=21 c=$f70_opo d=$f70_m4k
+$f70_a0r = SysArgv i64x1 a=$f70_i0 b=20 c=$f70_opo d=$f70_m4k
 %a0_len = $f70_a0r
-$f70_is_v1 = Call 45(OP_OFF, %a0_len, S_81.off, S_81.len)
-$f70_is_v2 = Call 45(OP_OFF, %a0_len, S_82.off, S_82.len)
+$f70_is_v1 = Call 37(OP_OFF, %a0_len, S_81.off, S_81.len)
+$f70_is_v2 = Call 37(OP_OFF, %a0_len, S_82.off, S_82.len)
 $f70_is_v = BitOr $f70_is_v1 $f70_is_v2
 $f70_vm = CmpEq $f70_is_v 1
 If $f70_vm
-  _ = Call 46()
-  _ = Call 48(S_85.off, S_85.len)
-  _ = Call 34(1, OUT_BASE, S_85.len)
-  _ = Call 68()
+  _ = Call 38()
+  _ = Call 40(S_85.off, S_85.len)
+  _ = Call 33(1, OUT_BASE, S_85.len)
+  _ = Call 56()
   SysExit 0
   Return 0
 End
-$f70_is_st = Call 45(OP_OFF, %a0_len, S_83.off, S_83.len)
+$f70_is_st = Call 37(OP_OFF, %a0_len, S_83.off, S_83.len)
 $f70_stm = CmpEq $f70_is_st 1
 If $f70_stm
-  _ = Call 69()
-  _ = Call 68()
+  _ = Call 57()
+  _ = Call 56()
   SysExit 0
   Return 0
 End
-$f70_is_js = Call 45(OP_OFF, %a0_len, S_84.off, S_84.len)
+$f70_is_js = Call 37(OP_OFF, %a0_len, S_84.off, S_84.len)
 $f70_jsm = CmpEq $f70_is_js 1
 If $f70_jsm
   $f70_lt2 = CmpLt %argc 2
   If $f70_lt2
-    RegionStore i64x1 22 7 0
-    _ = Call 57(ZCA_ERR_INVALID_ARG, 0)
-    _ = Call 68()
+    RegionStore i64x1 21 7 0
+    _ = Call 45(ZCA_ERR_INVALID_ARG, 0)
+    _ = Call 56()
     SysExit 2
     Return 2
   End
   $f70_i1 = ConstI64 1
-  $f70_a1r = SysArgv i64x1 a=$f70_i1 b=21 c=$f70_opo d=$f70_m4k
+  $f70_a1r = SysArgv i64x1 a=$f70_i1 b=20 c=$f70_opo d=$f70_m4k
   %a1_len = $f70_a1r
-  RegionStore i64x1 22 4 %a1_len
-  RegionStore i64x1 22 7 0
+  RegionStore i64x1 21 4 %a1_len
+  RegionStore i64x1 21 7 0
   $f70_ge3 = CmpGt %argc 2
   If $f70_ge3
     $f70_i2 = ConstI64 2
     $f70_aro = ConstI64 ARGS_OFF
     $f70_m2m = ConstI64 2097152
-    $f70_a2r = SysArgv i64x1 a=$f70_i2 b=21 c=$f70_aro d=$f70_m2m
+    $f70_a2r = SysArgv i64x1 a=$f70_i2 b=20 c=$f70_aro d=$f70_m2m
     %a2_len = $f70_a2r
-    RegionStore i64x1 22 6 %a2_len
+    RegionStore i64x1 21 6 %a2_len
   Else
-    _ = Call 44(S_77.off, ARGS_OFF, S_77.len)
-    RegionStore i64x1 22 6 S_77.len
+    _ = Call 36(25364, S_77.off, ARGS_OFF, S_77.len)
+    RegionStore i64x1 21 6 S_77.len
   End
-  _ = Call 61()
-  $f70_ok = RegionLoad i64x1 22 8
-  _ = Call 68()
+  _ = Call 49()
+  $f70_ok = RegionLoad i64x1 21 8
+  _ = Call 56()
   $f70_is_ok = CmpEq $f70_ok 1
   If $f70_is_ok
     SysExit 0
@@ -2013,10 +1623,61 @@ If $f70_jsm
   SysExit 1
   Return 1
 End
-RegionStore i64x1 22 7 0
-_ = Call 57(ZCA_ERR_INVALID_ARG, 0)
-_ = Call 68()
+RegionStore i64x1 21 7 0
+_ = Call 45(ZCA_ERR_INVALID_ARG, 0)
+_ = Call 56()
 SysExit 2
 End 2
+
+# func 70: apply_str_fld(fld_id, node_idx) -> 0
+$fn_70 = Func 59
+local %fld = 0
+local %ni = 1
+$f70_ok = CmpGt %ni -1
+If $f70_ok
+  $f70_k = Call json::node_kind(%ni)
+  $f70_s = CmpEq $f70_k KIND_STRING
+  If $f70_s
+    $f70_l = Call json::unescape_str(%ni, JSON_OUT_VAL)
+    $f70_g = CmpGt $f70_l -1
+    If $f70_g
+      _ = Call 36(776, JSON_OUT_VAL, CTX_SCRATCH, $f70_l)
+      _ = Call zcactx::set_field(%fld, CTX_SCRATCH, $f70_l)
+    End
+  End
+End
+End 0
+
+# func 71: reply_raw(call_kind, a, b) -> 0
+# call_kind: 0=47(const), 1=49(api_out), 2=50(auth_buf), 3=51(ctx_buf), 4=52(ws_ev)
+$fn_71 = Func 60
+local %ck = 0
+local %a = 1
+local %b = 2
+_ = Call 44()
+$f71_c0 = CmpEq %ck 0
+If $f71_c0
+  _ = Call 40(%a, %b)
+Else
+  $f71_c1 = CmpEq %ck 1
+  If $f71_c1
+    _ = Call 41(18, %a, %b)
+  Else
+    $f71_c2 = CmpEq %ck 2
+    If $f71_c2
+      _ = Call 41(13, %a, %b)
+    Else
+      $f71_c3 = CmpEq %ck 3
+      If $f71_c3
+        _ = Call 41(8, %a, %b)
+      Else
+        _ = Call 41(15, %a, %b)
+      End
+    End
+  End
+End
+_ = Call 39(125)
+_ = Call 43(1)
+End 0
 
 output $fn_entry

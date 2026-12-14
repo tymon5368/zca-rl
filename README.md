@@ -5,7 +5,7 @@
 ## Highlights
 
 - **100% Pure Rul (`v1.2+` Compact `.rls` + Proof-Carrying `.rl` IR):**
-  - Zero Rust source files; compiles directly to standalone native AOT ELF/Mach-O/PE binaries (`< 200 KiB`) in milliseconds via `rul build -O`.
+  - Zero Rust source files; compiles directly to standalone native AOT ELF/Mach-O/PE binaries (`~249 KiB`, `< 250 KiB`) in milliseconds via `./scripts/build.sh` (`rul link -O` + `rul build -O`).
   - Explicit capability declarations (`cap NET|FS_READ|DIVERGE|FFI`) and bounded region memory (`region_decl` proofs).
 - **1:1 Protocol & Cryptographic Parity with `zca-js` & `zca-rs`:**
   - `src/zca_crypto.rls`: `zsecure` sorted-parameter MD5 signing (`get_sign_key`), Zalo IMEI/UUID generator, `AES-128/256-CBC` (PKCS7), `AES-128/256-GCM` (16-byte IV & AAD), and `libz` (`deflate` / `zlib` / `gzip`) WebSocket event payload decompression.
@@ -20,6 +20,6 @@
 ## Building & Verifying
 
 ```bash
-rul check --module src/zca_crypto.rls
-rul build -O bin/zca_worker.rls
+./scripts/build.sh --check-only
+./scripts/build.sh
 ```

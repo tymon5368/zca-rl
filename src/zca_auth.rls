@@ -1221,8 +1221,7 @@ If $f31_pe
 End
 %root_idx = 0
 %v_idx = Call 26(%root_idx, K_ERROR_CODE.off, K_ERROR_CODE.len)
-$f31_e0 = CmpLt %v_idx 0
-$f31_he = MaskNot $f31_e0
+$f31_he = CmpGt %v_idx -1
 If $f31_he
   $f31_ek = Call json::node_kind(%v_idx)
   $f31_en = CmpEq $f31_ek JKIND_NUMBER
@@ -1239,8 +1238,7 @@ If $f31_he
 End
 %info_idx = %root_idx
 %v_idx = Call 26(%root_idx, K_DATA.off, K_DATA.len)
-$f31_d0 = CmpLt %v_idx 0
-$f31_hd = MaskNot $f31_d0
+$f31_hd = CmpGt %v_idx -1
 If $f31_hd
   $f31_dk = Call json::node_kind(%v_idx)
   $f31_do = CmpEq $f31_dk JKIND_OBJECT
@@ -1578,8 +1576,7 @@ If $f34_pe
   Return ZCA_ERR_JSON
 End
 %v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
-$f34_ec0 = CmpLt %v_idx 0
-$f34_hec = MaskNot $f34_ec0
+$f34_hec = CmpGt %v_idx -1
 If $f34_hec
   $f34_ek = Call json::node_kind(%v_idx)
   $f34_en = CmpEq $f34_ek JKIND_NUMBER
@@ -1623,8 +1620,7 @@ RegionStore i64x1 23 ST_CODE_LEN %clen
 
 # Extract optional data.token
 %v_idx = Call 26(%data_idx, K_TOKEN.off, K_TOKEN.len)
-$f34_t0 = CmpLt %v_idx 0
-$f34_ht = MaskNot $f34_t0
+$f34_ht = CmpGt %v_idx -1
 If $f34_ht
   $f34_tl = Call json::unescape_str(%v_idx, 0)
   $f34_ta = CmpGt $f34_tl 0
@@ -1820,8 +1816,7 @@ If $f35_ig
   End
   %ec = 0
   %v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
-  $f35_e0 = CmpLt %v_idx 0
-  $f35_he = MaskNot $f35_e0
+  $f35_he = CmpGt %v_idx -1
   If $f35_he
     $f35_ek = Call json::node_kind(%v_idx)
     $f35_en = CmpEq $f35_ek JKIND_NUMBER
@@ -1875,8 +1870,7 @@ If $f35_ig
   End
   %av_len = 0
   %v_idx = Call 26(%d_idx, K_AVATAR.off, K_AVATAR.len)
-  $f35_a1 = CmpLt %v_idx 0
-  $f35_ha = MaskNot $f35_a1
+  $f35_ha = CmpGt %v_idx -1
   If $f35_ha
     $f35_ak = Call json::node_kind(%v_idx)
     $f35_as = CmpEq $f35_ak JKIND_STRING
@@ -1893,8 +1887,7 @@ If $f35_ig
   End
   %dn_len = 0
   %v_idx = Call 26(%d_idx, K_DISPLAY_NAME.off, K_DISPLAY_NAME.len)
-  $f35_n0 = CmpLt %v_idx 0
-  $f35_hn = MaskNot $f35_n0
+  $f35_hn = CmpGt %v_idx -1
   If $f35_hn
     $f35_nk = Call json::node_kind(%v_idx)
     $f35_ns2 = CmpEq $f35_nk JKIND_STRING
@@ -1946,8 +1939,7 @@ If $f35_p2
 End
 %ec = 0
 %v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
-$f35_ce0 = CmpLt %v_idx 0
-$f35_che = MaskNot $f35_ce0
+$f35_che = CmpGt %v_idx -1
 If $f35_che
   $f35_cek = Call json::node_kind(%v_idx)
   $f35_cen = CmpEq $f35_cek JKIND_NUMBER

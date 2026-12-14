@@ -38,8 +38,6 @@ if [[ "${1:-}" == "--check-only" ]]; then
 fi
 
 STDLIB_MODS=(
-  "${RUL_STDLIB_DIR}/io.rls"
-  "${RUL_STDLIB_DIR}/hex.rls"
   "${RUL_STDLIB_DIR}/base64.rls"
   "${RUL_STDLIB_DIR}/json_tape.rls"
   "${RUL_STDLIB_DIR}/tls.rls"

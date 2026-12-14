@@ -382,14 +382,10 @@ data seg 0 {
   S_WS_PFX = "ws://"
   S_PORT_443 = "443"
   S_PORT_80 = "80"
-  S_LOOP_127 = "127.0.0.1"
-  S_LOOP_LOCAL = "localhost"
-  S_LOOP_V6 = "::1"
   S_Q_VER = "zpw_ver="
   S_Q_TYPE = "&zpw_type="
   S_Q_T = "&t="
   S_CHAT_HOST = "chat.zalo.me"
-  S_SLASH = "/"
   S_HDR_ORIGIN = "Origin: https://chat.zalo.me\r\n"
   S_HDR_UA = "User-Agent: "
   S_HDR_COOKIE = "Cookie: "
@@ -412,9 +408,6 @@ data seg 0 {
   K_SEENS = "seens"
   K_GROUP_SEENS = "groupSeens"
   K_DELIVEREDS = "delivereds"
-  S_ACT_FR = "fr"
-  S_ACT_GROUP = "group"
-  S_ACT_FILE_DONE = "file_done"
   S_EV_CIPHER = "{\"type\":\"cipher_key\",\"cmd\":1,\"sub_cmd\":1,\"ready\":true}"
   S_EV_CLOSED_P1 = "{\"type\":\"closed\",\"code\":"
   S_EV_CLOSED_R = ",\"reason\":\""
@@ -428,24 +421,12 @@ data seg 0 {
   S_TRUE = "true"
   S_FALSE = "false"
   S_EV_TYPE_P1 = "{\"type\":\""
-  S_T_MSG = "message"
-  S_T_GMSG = "group_message"
-  S_T_UNDO = "undo"
-  S_T_OLD_MSG = "old_messages"
-  S_T_REACT = "reaction"
-  S_T_OLD_REACT = "old_reactions"
-  S_T_SEEN = "seen"
-  S_T_DELIV = "delivered"
-  S_T_TYPING = "typing"
-  S_T_FRIEND = "friend"
-  S_T_GROUP = "group_event"
-  S_T_UPLOAD = "upload_attachment"
-  S_T_CTRL = "control"
-  S_T_RAW = "raw"
   S_EV_CMD = "\",\"cmd\":"
   S_EV_SUB = ",\"sub_cmd\":"
   S_EV_DATA = ",\"data\":"
   S_EV_END = "}"
+  EV_TYPE_TBL = "\x07message\x0dgroup_message\x04undo\x0cold_messages\x08reaction\x0dold_reactions\x04seen\x09delivered\x06typing\x06friend\x0bgroup_event\x11upload_attachment\x07control\x03raw"
+  LOOP_TBL = "\x09127.0.0.1\x09localhost\x03::1\x00"
 }
 
 # ============================================================================
@@ -1213,6 +1194,8 @@ local %has_q = 6
 local %i = 7
 local %ok = 8
 local %is_loop = 9
+local %lp = 10
+local %ll = 11
 
 $f57_b0 = CmpLt %ulen 6
 If $f57_b0
@@ -1350,97 +1333,48 @@ If $f57_plain
     Return ZCA_ERR_TLS
   End
   %is_loop = 0
-  # Check 127.0.0.1
-  $f57_e127 = CmpEq %hlen S_LOOP_127.len
-  If $f57_e127
-    %ok = 1
-    %i = 0
-    Block
-      Loop
-        $f57_la = CmpLt %i S_LOOP_127.len
-        $f57_da = MaskNot $f57_la
-        BrIf $f57_da 1
-        $f57_ha = Add W_OFF_HOST %i
-        $f57_hb = RegionLoad u8x1 25 $f57_ha
-        $f57_hi = Cast $f57_hb
-        $f57_ca = Add S_LOOP_127.off %i
-        $f57_cba = ConstDataLoad u8x1 0 $f57_ca
-        $f57_cia = Cast $f57_cba
-        $f57_eqa = CmpEq $f57_hi $f57_cia
-        $f57_nqa = MaskNot $f57_eqa
-        If $f57_nqa
-          %ok = 0
-          Br 2
+  %lp = LOOP_TBL.off
+  Block
+    Loop
+      $f57_llb = ConstDataLoad u8x1 0 %lp
+      %ll = Cast $f57_llb
+      $f57_lend = CmpEq %ll 0
+      BrIf $f57_lend 1
+      $f57_leq = CmpEq %hlen %ll
+      If $f57_leq
+        %ok = 1
+        %i = 0
+        Block
+          Loop
+            $f57_la = CmpLt %i %ll
+            $f57_da = MaskNot $f57_la
+            BrIf $f57_da 1
+            $f57_ha = Add W_OFF_HOST %i
+            $f57_hb = RegionLoad u8x1 25 $f57_ha
+            $f57_hi = Cast $f57_hb
+            $f57_ca0 = Add %lp 1
+            $f57_ca = Add $f57_ca0 %i
+            $f57_cba = ConstDataLoad u8x1 0 $f57_ca
+            $f57_cia = Cast $f57_cba
+            $f57_eqa = CmpEq $f57_hi $f57_cia
+            $f57_nqa = MaskNot $f57_eqa
+            If $f57_nqa
+              %ok = 0
+              Br 2
+            End
+            %i = Add %i 1
+            Br 0
+          End
         End
-        %i = Add %i 1
-        Br 0
-      End
-    End
-    $f57_m1 = CmpEq %ok 1
-    If $f57_m1
-      %is_loop = 1
-    End
-  End
-  # Check localhost
-  $f57_eloc = CmpEq %hlen S_LOOP_LOCAL.len
-  If $f57_eloc
-    %ok = 1
-    %i = 0
-    Block
-      Loop
-        $f57_lb2 = CmpLt %i S_LOOP_LOCAL.len
-        $f57_db2 = MaskNot $f57_lb2
-        BrIf $f57_db2 1
-        $f57_ha2 = Add W_OFF_HOST %i
-        $f57_hb2 = RegionLoad u8x1 25 $f57_ha2
-        $f57_hi2 = Cast $f57_hb2
-        $f57_ca2 = Add S_LOOP_LOCAL.off %i
-        $f57_cb2l = ConstDataLoad u8x1 0 $f57_ca2
-        $f57_ci2l = Cast $f57_cb2l
-        $f57_eq2l = CmpEq $f57_hi2 $f57_ci2l
-        $f57_nq2l = MaskNot $f57_eq2l
-        If $f57_nq2l
-          %ok = 0
-          Br 2
+        $f57_m1 = CmpEq %ok 1
+        If $f57_m1
+          %is_loop = 1
+          Br 3
         End
-        %i = Add %i 1
-        Br 0
       End
-    End
-    $f57_m2 = CmpEq %ok 1
-    If $f57_m2
-      %is_loop = 1
-    End
-  End
-  # Check ::1
-  $f57_ev6 = CmpEq %hlen S_LOOP_V6.len
-  If $f57_ev6
-    %ok = 1
-    %i = 0
-    Block
-      Loop
-        $f57_lb3 = CmpLt %i S_LOOP_V6.len
-        $f57_db3 = MaskNot $f57_lb3
-        BrIf $f57_db3 1
-        $f57_ha3 = Add W_OFF_HOST %i
-        $f57_hb3 = RegionLoad u8x1 25 $f57_ha3
-        $f57_hi3 = Cast $f57_hb3
-        $f57_ca3 = Add S_LOOP_V6.off %i
-        $f57_cb3 = ConstDataLoad u8x1 0 $f57_ca3
-        $f57_ci3 = Cast $f57_cb3
-        $f57_eq3 = CmpEq $f57_hi3 $f57_ci3
-        $f57_nq3 = MaskNot $f57_eq3
-        If $f57_nq3
-          %ok = 0
-          Br 2
-        End
-        %i = Add %i 1
-        Br 0
-      End
-    End
-    $f57_m3 = CmpEq %ok 1
-    If $f57_m3
-      %is_loop = 1
+      $f57_lp1 = Add %lp 1
+      %lp = Add $f57_lp1 %ll
+      Br 0
     End
   End
   $f57_nl = CmpEq %is_loop 0
@@ -1675,8 +1609,7 @@ $f58_k1 = MaskAnd $f58_v1 $f58_c1
 $f58_k2 = MaskAnd $f58_k1 $f58_s1
 If $f58_k2
   %v_idx = Call 49(0, K_KEY.off, K_KEY.len)
-  $f58_hk0 = CmpLt %v_idx 0
-  $f58_hk = MaskNot $f58_hk0
+  $f58_hk = CmpGt %v_idx -1
   If $f58_hk
     %klen = Call json::unescape_str(%v_idx, 0)
     $f58_kp = CmpGt %klen 0
@@ -1725,8 +1658,7 @@ End
 %inner_off = 0
 %inner_len = %blen
 %v_idx = Call 49(0, K_DATA.off, K_DATA.len)
-$f58_hd0 = CmpLt %v_idx 0
-$f58_hd = MaskNot $f58_hd0
+$f58_hd = CmpGt %v_idx -1
 If $f58_hd
   $f58_dk = Call json::node_kind(%v_idx)
   $f58_ds = CmpEq $f58_dk JKIND_STRING
@@ -1734,8 +1666,7 @@ If $f58_hd
     # Read encrypt type (default 0)
     %enc_type = 0
     $f58_ei = Call 49(0, K_ENCRYPT.off, K_ENCRYPT.len)
-    $f58_he0 = CmpLt $f58_ei 0
-    $f58_he = MaskNot $f58_he0
+    $f58_he = CmpGt $f58_ei -1
     If $f58_he
       $f58_ek = Call json::node_kind($f58_ei)
       $f58_en = CmpEq $f58_ek JKIND_NUMBER
@@ -1851,8 +1782,7 @@ End
 local %pay_idx = 20
 %pay_idx = 0
 $f58_id = Call 49(0, K_DATA.off, K_DATA.len)
-$f58_hid0 = CmpLt $f58_id 0
-$f58_hid = MaskNot $f58_hid0
+$f58_hid = CmpGt $f58_id -1
 If $f58_hid
   $f58_ik = Call json::node_kind($f58_id)
   $f58_io = CmpEq $f58_ik JKIND_OBJECT
@@ -1870,6 +1800,7 @@ End
 #          6=old_reactions, 7=seen, 8=delivered, 9=typing, 10=friend,
 #          11=group_event, 12=upload_attachment, 13=control, 14=raw
 %ev_kind = 14
+%arr_idx = -1
 $f58_m501 = CmpEq %cmd 501
 $f58_m551 = CmpEq %cmd 551
 $f58_m1to1 = MaskOr $f58_m501 $f58_m551
@@ -1877,57 +1808,29 @@ $f58_is501 = MaskAnd $f58_m1to1 $f58_s0
 If $f58_is501
   %ev_kind = 1
   %arr_idx = Call 49(%pay_idx, K_MSGS.off, K_MSGS.len)
-  $f58_ha10 = CmpLt %arr_idx 0
-  $f58_ha1 = MaskNot $f58_ha10
-  If $f58_ha1
-    %el0 = Call json::arr_get(%arr_idx, 0)
-    $f58_he10 = CmpLt %el0 0
-    $f58_he1 = MaskNot $f58_he10
-    If $f58_he1
-      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
-      $f58_hc10 = CmpLt %cnt_idx 0
-      $f58_hc1 = MaskNot $f58_hc10
-      If $f58_hc1
-        $f58_ck1 = Call json::node_kind(%cnt_idx)
-        $f58_co1 = CmpEq $f58_ck1 JKIND_OBJECT
-        If $f58_co1
-          $f58_dm1 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
-          $f58_hdm10 = CmpLt $f58_dm1 0
-          $f58_hdm1 = MaskNot $f58_hdm10
-          If $f58_hdm1
-            %ev_kind = 3
-          End
-        End
-      End
-    End
+Else
+  $f58_c521 = CmpEq %cmd 521
+  $f58_m521 = MaskAnd $f58_c521 $f58_s0
+  If $f58_m521
+    %ev_kind = 2
+    %arr_idx = Call 49(%pay_idx, K_GROUP_MSGS.off, K_GROUP_MSGS.len)
   End
 End
-
-$f58_c521 = CmpEq %cmd 521
-$f58_m521 = MaskAnd $f58_c521 $f58_s0
-If $f58_m521
-  %ev_kind = 2
-  %arr_idx = Call 49(%pay_idx, K_GROUP_MSGS.off, K_GROUP_MSGS.len)
-  $f58_ha20 = CmpLt %arr_idx 0
-  $f58_ha2 = MaskNot $f58_ha20
-  If $f58_ha2
-    %el0 = Call json::arr_get(%arr_idx, 0)
-    $f58_he20 = CmpLt %el0 0
-    $f58_he2 = MaskNot $f58_he20
-    If $f58_he2
-      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
-      $f58_hc20 = CmpLt %cnt_idx 0
-      $f58_hc2 = MaskNot $f58_hc20
-      If $f58_hc2
-        $f58_ck2 = Call json::node_kind(%cnt_idx)
-        $f58_co2 = CmpEq $f58_ck2 JKIND_OBJECT
-        If $f58_co2
-          $f58_dm2 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
-          $f58_hdm20 = CmpLt $f58_dm2 0
-          $f58_hdm2 = MaskNot $f58_hdm20
-          If $f58_hdm2
-            %ev_kind = 3
-          End
+$f58_ha1 = CmpGt %arr_idx -1
+If $f58_ha1
+  %el0 = Call json::arr_get(%arr_idx, 0)
+  $f58_he1 = CmpGt %el0 -1
+  If $f58_he1
+    %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
+    $f58_hc1 = CmpGt %cnt_idx -1
+    If $f58_hc1
+      $f58_ck1 = Call json::node_kind(%cnt_idx)
+      $f58_co1 = CmpEq $f58_ck1 JKIND_OBJECT
+      If $f58_co1
+        $f58_dm1 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
+        $f58_hdm1 = CmpGt $f58_dm1 -1
+        If $f58_hdm1
+          %ev_kind = 3
         End
       End
     End
@@ -1962,17 +1865,14 @@ $f58_sd = MaskAnd $f58_sd_or $f58_s0
 If $f58_sd
   %ev_kind = 7
   $f58_si1 = Call 49(%pay_idx, K_SEENS.off, K_SEENS.len)
-  $f58_sl1 = CmpLt $f58_si1 0
-  $f58_hs1 = MaskNot $f58_sl1
+  $f58_hs1 = CmpGt $f58_si1 -1
   $f58_si2 = Call 49(%pay_idx, K_GROUP_SEENS.off, K_GROUP_SEENS.len)
-  $f58_sl2 = CmpLt $f58_si2 0
-  $f58_hs2 = MaskNot $f58_sl2
+  $f58_hs2 = CmpGt $f58_si2 -1
   $f58_hsn = MaskOr $f58_hs1 $f58_hs2
   $f58_nsn = MaskNot $f58_hsn
   If $f58_nsn
     $f58_di1 = Call 49(%pay_idx, K_DELIVEREDS.off, K_DELIVEREDS.len)
-    $f58_dl1 = CmpLt $f58_di1 0
-    $f58_hdl = MaskNot $f58_dl1
+    $f58_hdl = CmpGt $f58_di1 -1
     If $f58_hdl
       %ev_kind = 8
     End
@@ -1990,20 +1890,16 @@ $f58_c601 = MaskAnd $f58_c601a $f58_s0
 If $f58_c601
   %ev_kind = 13
   %arr_idx = Call 49(%pay_idx, K_CONTROLS.off, K_CONTROLS.len)
-  $f58_hac0 = CmpLt %arr_idx 0
-  $f58_hac = MaskNot $f58_hac0
+  $f58_hac = CmpGt %arr_idx -1
   If $f58_hac
     %el0 = Call json::arr_get(%arr_idx, 0)
-    $f58_hec0 = CmpLt %el0 0
-    $f58_hec = MaskNot $f58_hec0
+    $f58_hec = CmpGt %el0 -1
     If $f58_hec
       %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
-      $f58_hcc0 = CmpLt %cnt_idx 0
-      $f58_hcc = MaskNot $f58_hcc0
+      $f58_hcc = CmpGt %cnt_idx -1
       If $f58_hcc
         $f58_ati = Call 49(%cnt_idx, K_ACT_TYPE.off, K_ACT_TYPE.len)
-        $f58_hat0 = CmpLt $f58_ati 0
-        $f58_hat = MaskNot $f58_hat0
+        $f58_hat = CmpGt $f58_ati -1
         If $f58_hat
           $f58_atl = Call json::unescape_str($f58_ati, 0)
           # Compare act_type against "fr" (2), "group" (5), "file_done" (9)
@@ -2054,70 +1950,24 @@ End
 
 # Serialize normalized event JSON into W_OFF_EV_STAGE then copy to out_off
 %pos = Call 46(S_EV_TYPE_P1.off, S_EV_TYPE_P1.len, W_OFF_EV_STAGE)
-$f58_k_1 = CmpEq %ev_kind 1
-If $f58_k_1
-  %pos = Call 46(S_T_MSG.off, S_T_MSG.len, %pos)
-Else
-  $f58_k_2 = CmpEq %ev_kind 2
-  If $f58_k_2
-    %pos = Call 46(S_T_GMSG.off, S_T_GMSG.len, %pos)
-  Else
-    $f58_k_3 = CmpEq %ev_kind 3
-    If $f58_k_3
-      %pos = Call 46(S_T_UNDO.off, S_T_UNDO.len, %pos)
-    Else
-      $f58_k_4 = CmpEq %ev_kind 4
-      If $f58_k_4
-        %pos = Call 46(S_T_OLD_MSG.off, S_T_OLD_MSG.len, %pos)
-      Else
-        $f58_k_5 = CmpEq %ev_kind 5
-        If $f58_k_5
-          %pos = Call 46(S_T_REACT.off, S_T_REACT.len, %pos)
-        Else
-          $f58_k_6 = CmpEq %ev_kind 6
-          If $f58_k_6
-            %pos = Call 46(S_T_OLD_REACT.off, S_T_OLD_REACT.len, %pos)
-          Else
-            $f58_k_7 = CmpEq %ev_kind 7
-            If $f58_k_7
-              %pos = Call 46(S_T_SEEN.off, S_T_SEEN.len, %pos)
-            Else
-              $f58_k_8 = CmpEq %ev_kind 8
-              If $f58_k_8
-                %pos = Call 46(S_T_DELIV.off, S_T_DELIV.len, %pos)
-              Else
-                $f58_k_9 = CmpEq %ev_kind 9
-                If $f58_k_9
-                  %pos = Call 46(S_T_TYPING.off, S_T_TYPING.len, %pos)
-                Else
-                  $f58_k_10 = CmpEq %ev_kind 10
-                  If $f58_k_10
-                    %pos = Call 46(S_T_FRIEND.off, S_T_FRIEND.len, %pos)
-                  Else
-                    $f58_k_11 = CmpEq %ev_kind 11
-                    If $f58_k_11
-                      %pos = Call 46(S_T_GROUP.off, S_T_GROUP.len, %pos)
-                    Else
-                      $f58_k_12 = CmpEq %ev_kind 12
-                      If $f58_k_12
-                        %pos = Call 46(S_T_UPLOAD.off, S_T_UPLOAD.len, %pos)
-                      Else
-                        $f58_k_13 = CmpEq %ev_kind 13
-                        If $f58_k_13
-                          %pos = Call 46(S_T_CTRL.off, S_T_CTRL.len, %pos)
-                        Else
-                          %pos = Call 46(S_T_RAW.off, S_T_RAW.len, %pos)
-                        End
-                      End
-                    End
-                  End
-                End
-              End
-            End
-          End
-        End
-      End
+%arr_idx = EV_TYPE_TBL.off
+%el0 = 1
+Block
+  Loop
+    $f58_tlb = ConstDataLoad u8x1 0 %arr_idx
+    %cnt_idx = Cast $f58_tlb
+    $f58_thit = CmpEq %el0 %ev_kind
+    $f58_tlast = CmpEq %el0 14
+    $f58_tgo = MaskOr $f58_thit $f58_tlast
+    If $f58_tgo
+      $f58_tso = Add %arr_idx 1
+      %pos = Call 46($f58_tso, %cnt_idx, %pos)
+      Br 2
     End
+    $f58_tp1 = Add %arr_idx 1
+    %arr_idx = Add $f58_tp1 %cnt_idx
+    %el0 = Add %el0 1
+    Br 0
   End
 End
 %pos = Call 46(S_EV_CMD.off, S_EV_CMD.len, %pos)
@@ -2181,8 +2031,16 @@ RegionStore i64x1 26 WS_ST_REQ_SEQ 0
 RegionStore i64x1 26 WS_ST_HAS_KEY 0
 _ = Call base64::init()
 _ = Call json::init()
-_ = Call tls::init()
-_ = Call httpc::init()
+$f59_tlsl = RegionLen 6
+$f59_tlsn = CmpLt $f59_tlsl 256
+If $f59_tlsn
+  _ = Call tls::init()
+End
+$f59_htl = RegionLen 14
+$f59_htn = CmpLt $f59_htl 64
+If $f59_htn
+  _ = Call httpc::init()
+End
 $f59_hscl = RegionLen 13
 $f59_hscs = CmpLt $f59_hscl 65536
 If $f59_hscs
@@ -2516,25 +2374,67 @@ Block
   End
 End
 local %hh_len = 24
+local %defp = 25
 %hh_len = %hlen
 # Append :port to Host header if non-default
-$f60_hcol = Add 8192 %hh_len
-$f60_colu = Cast u8x1 58
-RegionStore u8x1 13 $f60_hcol $f60_colu
-%hh_len = Add %hh_len 1
-%i = 0
-Block
-  Loop
-    $f60_l6b = CmpLt %i %plen
-    $f60_d6b = MaskNot $f60_l6b
-    BrIf $f60_d6b 1
-    $f60_s6b = Add W_OFF_PORT %i
-    $f60_b6b = RegionLoad u8x1 25 $f60_s6b
-    $f60_p6b = Add 8192 %hh_len
-    RegionStore u8x1 13 $f60_p6b $f60_b6b
-    %hh_len = Add %hh_len 1
-    %i = Add %i 1
-    Br 0
+%defp = 0
+$f60_dp_t1 = CmpEq %is_tls 1
+If $f60_dp_t1
+  $f60_dp_l3 = CmpEq %plen 3
+  If $f60_dp_l3
+    $f60_dp_0 = RegionLoad u8x1 25 W_OFF_PORT
+    $f60_dp_0i = Cast $f60_dp_0
+    $f60_dp_1a = Add W_OFF_PORT 1
+    $f60_dp_1 = RegionLoad u8x1 25 $f60_dp_1a
+    $f60_dp_1i = Cast $f60_dp_1
+    $f60_dp_2a = Add W_OFF_PORT 2
+    $f60_dp_2 = RegionLoad u8x1 25 $f60_dp_2a
+    $f60_dp_2i = Cast $f60_dp_2
+    $f60_dp_c0 = CmpEq $f60_dp_0i 52
+    $f60_dp_c1 = CmpEq $f60_dp_1i 52
+    $f60_dp_c2 = CmpEq $f60_dp_2i 51
+    $f60_dp_m01 = MaskAnd $f60_dp_c0 $f60_dp_c1
+    $f60_dp_m = MaskAnd $f60_dp_m01 $f60_dp_c2
+    If $f60_dp_m
+      %defp = 1
+    End
+  End
+Else
+  $f60_dp_l2 = CmpEq %plen 2
+  If $f60_dp_l2
+    $f60_dp_80 = RegionLoad u8x1 25 W_OFF_PORT
+    $f60_dp_80i = Cast $f60_dp_80
+    $f60_dp_81a = Add W_OFF_PORT 1
+    $f60_dp_81 = RegionLoad u8x1 25 $f60_dp_81a
+    $f60_dp_81i = Cast $f60_dp_81
+    $f60_dp_e0 = CmpEq $f60_dp_80i 56
+    $f60_dp_e1 = CmpEq $f60_dp_81i 48
+    $f60_dp_me = MaskAnd $f60_dp_e0 $f60_dp_e1
+    If $f60_dp_me
+      %defp = 1
+    End
+  End
+End
+$f60_dp_ap = CmpEq %defp 0
+If $f60_dp_ap
+  $f60_hcol = Add 8192 %hh_len
+  $f60_colu = Cast u8x1 58
+  RegionStore u8x1 13 $f60_hcol $f60_colu
+  %hh_len = Add %hh_len 1
+  %i = 0
+  Block
+    Loop
+      $f60_l6b = CmpLt %i %plen
+      $f60_d6b = MaskNot $f60_l6b
+      BrIf $f60_d6b 1
+      $f60_s6b = Add W_OFF_PORT %i
+      $f60_b6b = RegionLoad u8x1 25 $f60_s6b
+      $f60_p6b = Add 8192 %hh_len
+      RegionStore u8x1 13 $f60_p6b $f60_b6b
+      %hh_len = Add %hh_len 1
+      %i = Add %i 1
+      Br 0
+    End
   End
 End
 %i = 0
