@@ -1,0 +1,12 @@
+build/
+dist/
+*.o
+*.so
+*.dylib
+*.dll
+*.rl
+!release/*.rl
+.env
+*.secret
+*.cookies.json
+node_modules/
