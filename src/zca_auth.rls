@@ -1,0 +1,2082 @@
+# zca-rl M2: QR Login State Machine & Cookie Session Restore (100% Pure Rul v1.2)
+# Implements zcaa::init, zcaa::qr_start, zcaa::qr_poll_step, zcaa::qr_abort, zcaa::login_cookie
+# matching docs/MODULE_ABI.md, zca-js v2.2.0, and zca-rs v0.1.0.
+cap NET|FS_WRITE|CLOCK|FFI|DIVERGE
+default fg=1 pol=simd
+
+# ---- Error codes (docs/MODULE_ABI.md) ----
+const ZCA_ERR_INVALID_ARG = -1
+const ZCA_ERR_BUFFER_TOO_SMALL = -2
+const ZCA_ERR_JSON = -5
+const ZCA_ERR_HTTP = -8
+const ZCA_ERR_API = -9
+const ZCA_ERR_AUTH = -10
+const ZCA_ERR_QR_EXPIRED = -11
+const ZCA_ERR_QR_DECLINED = -12
+const ZCA_ERR_QR_ABORTED = -13
+
+# ---- QR State machine codes ----
+const QR_IDLE = 0
+const QR_BOOTSTRAPPED = 1
+const QR_GENERATED = 2
+const QR_SCANNED = 3
+const QR_CONFIRMED = 4
+const QR_EXPIRED = 5
+const QR_DECLINED = 6
+const QR_ABORTED = 7
+
+# ---- Region sizes & layout ----
+const ZCAA_BUF_MAX = 2097152
+const ZCAA_STATE_WORDS = 64
+const CTX_SCRATCH = 393216
+const REQ_HDR_OFF = 4096
+const REQ_BODY_OFF = 16384
+const MASK_32 = 0xffffffff
+
+# Internal scratch offsets inside zcaa.buf[1572864..2097152)
+const OFF_QR_B64 = 0
+const OFF_VER = 1572864
+const OFF_CODE = 1572928
+const OFF_TOKEN = 1573248
+const OFF_AVATAR = 1573568
+const OFF_DNAME = 1577664
+const OFF_UID = 1578688
+const OFF_BODY_SCR = 1578816
+const OFF_TMP_SCR = 1595200
+const OFF_JSON_STAGE = 1638400
+const OFF_DIG_SCR = 2097100
+
+# zcaa.state word indices
+const ST_QR_STATE = 0
+const ST_QR_B64_LEN = 1
+const ST_INFO_OFF = 2
+const ST_INFO_LEN = 3
+const ST_VER_LEN = 8
+const ST_CODE_LEN = 9
+const ST_TOKEN_LEN = 10
+const ST_AVATAR_LEN = 11
+const ST_DNAME_LEN = 12
+const ST_QR_START_MS = 13
+const ST_QR_TTL_MS = 14
+const ST_ABORTED = 15
+const ST_UID_LEN = 16
+
+# zcactx field IDs & idx offsets
+const FLD_IMEI = 1
+const FLD_UA = 2
+const FLD_LANG = 3
+const FLD_UID = 4
+const FLD_SECRET_KEY = 5
+const FLD_BASE_OVERRIDE = 6
+const IDX_ZPW_VER = 0
+const IDX_ZPW_TYPE = 1
+const IDX_LOGGED_IN = 2
+const IDX_COOKIE_COUNT = 3
+const IDX_WS_COUNT = 4
+const SVC_LOGIN_WPA = 16
+
+# json_tape node kinds
+const JKIND_NUMBER = 4
+const JKIND_STRING = 5
+const JKIND_OBJECT = 7
+
+# ---- Region Imports & Exports ----
+import region json.src 0
+import region json.tape 1
+import region json.stack 2
+import region json.out 3
+import region tls.slots 4
+import region tls.cipher 5
+import region tls.plain 6
+import region tls.str 7
+import region httpc.tx 8
+import region httpc.rx 9
+import region httpc.body 10
+import region httpc.scratch 11
+import region httpc.meta 12
+import region zcac.in 13
+import region zcac.out 14
+import region zcac.key 15
+import region zcac.meta 16
+import region zcactx.buf 17
+import region zcactx.idx 18
+import region zcah.req 19
+import region zcah.resp 20
+import region zcah.meta 21
+export region zcaa.buf 22
+export region zcaa.state 23
+
+# ---- Function Imports ----
+import func json::init 0
+import func json::parse 1
+import func json::node_kind 2
+import func json::node_off 3
+import func json::node_len 4
+import func json::obj_find_key 5
+import func json::read_i64 6
+import func json::unescape_str 7
+import func json::last_status 8
+import func zcac::zero_keys 9
+import func zcac::generate_zalo_uuid 10
+import func zcac::url_encode 11
+import func zcactx::set_field 12
+import func zcactx::get_field 13
+import func zcactx::service_map_load_json 14
+import func zcactx::service_get_url 15
+import func zcah::request_raw 16
+import func zcah::request_encrypted 17
+
+# ---- Function Exports ----
+export func zcaa::init 33
+export func zcaa::qr_start 34
+export func zcaa::qr_poll_step 35
+export func zcaa::qr_abort 36
+export func zcaa::login_cookie 37
+
+# ---- Region Declarations ----
+proof auto rule=region_decl target=0 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=4194304 witness=i64:plain
+proof auto rule=region_decl target=2 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=4 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=7 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=10 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=11 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=12 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=13 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=14 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=15 lo=0 hi=512 witness=u8:plain
+proof auto rule=region_decl target=16 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=17 lo=0 hi=524288 witness=u8:plain
+proof auto rule=region_decl target=18 lo=0 hi=2048 witness=i64:plain
+proof auto rule=region_decl target=19 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=20 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=21 lo=0 hi=128 witness=i64:plain
+proof auto rule=region_decl target=22 lo=0 hi=ZCAA_BUF_MAX witness=u8:plain
+proof auto rule=region_decl target=23 lo=0 hi=ZCAA_STATE_WORDS witness=i64:plain
+
+# ---- Imported Function Signatures ----
+proof auto rule=func_sig target=json::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=json::parse lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_kind lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_off lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_len lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::obj_find_key lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=json::read_i64 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::unescape_str lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=json::last_status lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcac::zero_keys lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcac::generate_zalo_uuid lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcac::url_encode lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::set_field lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::get_field lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::service_map_load_json lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=zcactx::service_get_url lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcah::request_raw lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcah::request_encrypted lo=4 hi=i64,i64,i64,i64 witness=i64
+
+# ---- Internal Function Signatures (18..32) ----
+proof auto rule=func_sig target=18 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=19 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=23 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=26 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=27 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=28 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=29 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=30 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=31 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+
+# ---- Exported Function Signatures ----
+proof auto rule=func_sig target=zcaa::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaa::qr_start lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=zcaa::qr_poll_step lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaa::qr_abort lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaa::login_cookie lo=1 hi=i64 witness=i64
+
+# ---- Imported Function Region Effects ----
+func_region_effect func=json::init slots=0..=3 pre=owned post=owned
+func_region_effect func=json::parse slots=0..=2 pre=owned post=owned
+func_region_effect func=json::node_kind slots=1 pre=owned post=owned
+func_region_effect func=json::node_off slots=1 pre=owned post=owned
+func_region_effect func=json::node_len slots=1 pre=owned post=owned
+func_region_effect func=json::obj_find_key slots=0,1,3 pre=owned post=owned
+func_region_effect func=json::read_i64 slots=0,1 pre=owned post=owned
+func_region_effect func=json::unescape_str slots=0,1,3 pre=owned post=owned
+func_region_effect func=json::last_status slots=1 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=15 pre=owned post=owned
+func_region_effect func=zcac::generate_zalo_uuid slots=13..=16 pre=owned post=owned
+func_region_effect func=zcac::url_encode slots=13,14 pre=owned post=owned
+func_region_effect func=zcactx::set_field slots=17,18 pre=owned post=owned
+func_region_effect func=zcactx::get_field slots=17,18 pre=owned post=owned
+func_region_effect func=zcactx::service_map_load_json slots=0..=3,17,18 pre=owned post=owned
+func_region_effect func=zcactx::service_get_url slots=17,18 pre=owned post=owned
+func_region_effect func=zcah::request_raw slots=4..=12,17..=21 pre=owned post=owned
+func_region_effect func=zcah::request_encrypted slots=0..=21 pre=owned post=owned
+
+# ---- Internal Function Region Effects ----
+func_region_effect func=18 slots=none pre=owned post=owned
+func_region_effect func=19 slots=22 pre=owned post=owned
+func_region_effect func=20 slots=22 pre=owned post=owned
+func_region_effect func=21 slots=19,22 pre=owned post=owned
+func_region_effect func=22 slots=17,22 pre=owned post=owned
+func_region_effect func=23 slots=3,22 pre=owned post=owned
+func_region_effect func=24 slots=22 pre=owned post=owned
+func_region_effect func=25 slots=22 pre=owned post=owned
+func_region_effect func=26 slots=0,1,3 pre=owned post=owned
+func_region_effect func=27 slots=0..=3,20 pre=owned post=owned
+func_region_effect func=28 slots=17..=19 pre=owned post=owned
+func_region_effect func=29 slots=18,20,22,23 pre=owned post=owned
+func_region_effect func=30 slots=13..=18,22 pre=owned post=owned
+func_region_effect func=31 slots=13,14,22 pre=owned post=owned
+func_region_effect func=32 slots=0..=23 pre=owned post=owned
+
+# ---- Exported Function Region Effects ----
+func_region_effect func=zcaa::init slots=0..=3,22,23 pre=owned post=owned
+func_region_effect func=zcaa::qr_start slots=0..=23 pre=owned post=owned
+func_region_effect func=zcaa::qr_poll_step slots=0..=23 pre=owned post=owned
+func_region_effect func=zcaa::qr_abort slots=22,23 pre=owned post=owned
+func_region_effect func=zcaa::login_cookie slots=0..=23 pre=owned post=owned
+
+# ---- Read-Only Constant Data Segment ----
+data seg 0 {
+  S_ID_BASE = "https://id.zalo.me"
+  S_WPA_BASE = "https://wpa.chat.zalo.me"
+  S_JR_BASE = "https://jr.chat.zalo.me"
+  S_PATH_LOGIN_PAGE = "/account?continue=https%3A%2F%2Fchat.zalo.me%2F"
+  S_PATH_LOGININFO = "/account/logininfo"
+  S_PATH_VERIFY = "/account/verify-client"
+  S_PATH_QR_GEN = "/account/authen/qr/generate"
+  S_PATH_QR_SCAN = "/account/authen/qr/waiting-scan"
+  S_PATH_QR_CONFIRM = "/account/authen/qr/waiting-confirm"
+  S_PATH_CHECKSESS = "/account/checksession?continue=https%3A%2F%2Fchat.zalo.me%2Findex.html"
+  S_PATH_GETLOGIN = "/api/login/getLoginInfo"
+  S_PATH_GETSERVER = "/api/login/getServerInfo"
+  S_MAIN_PREFIX = "https://stc-zlogin.zdn.vn/main-"
+  S_ZPW_VER_PAT = "zpw_ver"
+  S_DEFAULT_VER = "645"
+  S_DEFAULT_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0"
+  S_DEFAULT_LANG = "vi"
+  S_FORM_CONT_PC = "continue=https%3A%2F%2Fzalo.me%2Fpc&v="
+  S_FORM_VERIFY = "type=device&continue=https%3A%2F%2Fzalo.me%2Fpc&v="
+  S_FORM_CODE = "code="
+  S_FORM_SCAN_MID = "&continue=https%3A%2F%2Fchat.zalo.me%2F&v="
+  S_FORM_CONF_MID = "&gToken=&gAction=CONFIRM_QR&continue=https%3A%2F%2Fchat.zalo.me%2F&v="
+  S_DATA_URI_PNG = "data:image/png;base64,"
+  S_SIGN_GETLOGIN = "getlogininfo"
+  S_SIGN_GETSERVER = "getserverinfo"
+  K_ERROR_CODE = "error_code"
+  K_DATA = "data"
+  K_CODE = "code"
+  K_IMAGE = "image"
+  K_TOKEN = "token"
+  K_AVATAR = "avatar"
+  K_DISPLAY_NAME = "display_name"
+  K_UID = "uid"
+  K_ZPW_ENK = "zpw_enk"
+  K_SECRET_KEY = "secret_key"
+  S_J_GEN_P1 = "{\"state\":\"Generated\",\"code\":\""
+  S_J_GEN_P2 = "\",\"imageBase64\":\""
+  S_J_END_STR = "\"}"
+  S_J_WAIT_GEN = "{\"state\":\"Generated\",\"waiting\":true}"
+  S_J_SCAN_P1 = "{\"state\":\"Scanned\",\"avatar\":\""
+  S_J_SCAN_W1 = "{\"state\":\"Scanned\",\"waiting\":true,\"avatar\":\""
+  S_J_SCAN_P2 = "\",\"display_name\":\""
+  S_J_DECL_P1 = "{\"state\":\"Declined\",\"code\":\""
+  S_J_EXPIRED = "{\"state\":\"Expired\"}"
+  S_J_ABORTED = "{\"state\":\"Aborted\"}"
+  S_J_CONF_P1 = "{\"state\":\"Confirmed\",\"uid\":\""
+  S_J_LOGGED_P1 = "{\"state\":\"LoggedIn\",\"uid\":\""
+  S_J_SESS_P2 = "\",\"logged_in\":true,\"ws_count\":"
+  S_J_SESS_CC = ",\"cookie_count\":"
+  S_J_SESS_VER = ",\"zpw_ver\":"
+  S_J_SESS_TYPE = ",\"zpw_type\":"
+  S_J_SESS_DNAME = ",\"display_name\":\""
+  S_J_SESS_AVATAR = "\",\"avatar\":\""
+  S_J_CLOSE = "}"
+  S_LI_P1 = "{\"computer_name\":\"Web\",\"imei\":\""
+  S_LI_P2 = "\",\"language\":\""
+  S_LI_P3 = "\",\"ts\":"
+  S_SI_P1 = "{\"client_version\":"
+  S_SI_P2 = ",\"computer_name\":\"Web\",\"imei\":\""
+  S_SI_P3 = "\",\"type\":"
+}
+
+# ============================================================================
+# func 18: pack_span(off, len) -> ((off & 0xFFFFFFFF) << 32) | (len & 0xFFFFFFFF)
+# ============================================================================
+Func 18
+local %off = 0
+local %len = 1
+$f18_a = BitAnd %off MASK_32
+$f18_hi = Shl $f18_a 32
+$f18_lo = BitAnd %len MASK_32
+$f18_res = BitOr $f18_hi $f18_lo
+End $f18_res
+
+# ============================================================================
+# func 19: copy_seg_to_buf(seg_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 19
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f19_lt = CmpLt %i %len
+    $f19_dn = MaskNot $f19_lt
+    BrIf $f19_dn 1
+    $f19_sp = Add %soff %i
+    $f19_b = ConstDataLoad u8x1 0 $f19_sp
+    $f19_dp = Add %doff %i
+    RegionStore u8x1 22 $f19_dp $f19_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f19_end = Add %doff %len
+End $f19_end
+
+# ============================================================================
+# func 20: copy_buf_to_buf(src_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 20
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f20_lt = CmpLt %i %len
+    $f20_dn = MaskNot $f20_lt
+    BrIf $f20_dn 1
+    $f20_sp = Add %soff %i
+    $f20_b = RegionLoad u8x1 22 $f20_sp
+    $f20_dp = Add %doff %i
+    RegionStore u8x1 22 $f20_dp $f20_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f20_end = Add %doff %len
+End $f20_end
+
+# ============================================================================
+# func 21: copy_buf_to_req(src_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 21
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+$f21_need = Add %doff %len
+$f21_rlen = RegionLen 19
+$f21_sm = CmpLt $f21_rlen $f21_need
+If $f21_sm
+  $f21_dl = Sub $f21_need $f21_rlen
+  _ = RegionGrow 19 $f21_dl
+End
+%i = 0
+Block
+  Loop
+    $f21_lt = CmpLt %i %len
+    $f21_dn = MaskNot $f21_lt
+    BrIf $f21_dn 1
+    $f21_sp = Add %soff %i
+    $f21_b = RegionLoad u8x1 22 $f21_sp
+    $f21_dp = Add %doff %i
+    RegionStore u8x1 19 $f21_dp $f21_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f21_end = Add %doff %len
+End $f21_end
+
+# ============================================================================
+# func 22: copy_ctx_to_buf(src_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 22
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f22_lt = CmpLt %i %len
+    $f22_dn = MaskNot $f22_lt
+    BrIf $f22_dn 1
+    $f22_sp = Add %soff %i
+    $f22_b = RegionLoad u8x1 17 $f22_sp
+    $f22_dp = Add %doff %i
+    RegionStore u8x1 22 $f22_dp $f22_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f22_end = Add %doff %len
+End $f22_end
+
+# ============================================================================
+# func 23: copy_jout_to_buf(src_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 23
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f23_lt = CmpLt %i %len
+    $f23_dn = MaskNot $f23_lt
+    BrIf $f23_dn 1
+    $f23_sp = Add %soff %i
+    $f23_b = RegionLoad u8x1 3 $f23_sp
+    $f23_dp = Add %doff %i
+    RegionStore u8x1 22 $f23_dp $f23_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f23_end = Add %doff %len
+End $f23_end
+
+# ============================================================================
+# func 24: write_json_escaped(src_off, len, dst_off) -> new_dst_off
+# ============================================================================
+Func 24
+local %soff = 0
+local %len = 1
+local %pos = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f24_lt = CmpLt %i %len
+    $f24_dn = MaskNot $f24_lt
+    BrIf $f24_dn 1
+    $f24_sp = Add %soff %i
+    $f24_bu = RegionLoad u8x1 22 $f24_sp
+    $f24_bi = Cast $f24_bu
+    $f24_q = CmpEq $f24_bi 34
+    $f24_bs = CmpEq $f24_bi 92
+    $f24_nl = CmpEq $f24_bi 10
+    $f24_cr = CmpEq $f24_bi 13
+    $f24_tb = CmpEq $f24_bi 9
+    $f24_e1 = MaskOr $f24_q $f24_bs
+    $f24_e2 = MaskOr $f24_nl $f24_cr
+    $f24_e3 = MaskOr $f24_e1 $f24_e2
+    $f24_esc = MaskOr $f24_e3 $f24_tb
+    If $f24_esc
+      $f24_bsu = Cast u8x1 92
+      RegionStore u8x1 22 %pos $f24_bsu
+      %pos = Add %pos 1
+      If $f24_nl
+        $f24_nu = Cast u8x1 110
+        RegionStore u8x1 22 %pos $f24_nu
+      Else
+        If $f24_cr
+          $f24_ru = Cast u8x1 114
+          RegionStore u8x1 22 %pos $f24_ru
+        Else
+          If $f24_tb
+            $f24_tu = Cast u8x1 116
+            RegionStore u8x1 22 %pos $f24_tu
+          Else
+            RegionStore u8x1 22 %pos $f24_bu
+          End
+        End
+      End
+      %pos = Add %pos 1
+    Else
+      $f24_ctrl = CmpLt $f24_bi 32
+      $f24_ok = MaskNot $f24_ctrl
+      If $f24_ok
+        RegionStore u8x1 22 %pos $f24_bu
+        %pos = Add %pos 1
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+End %pos
+
+# ============================================================================
+# func 25: write_u64_buf(val, dst_off) -> new_dst_off
+# ============================================================================
+Func 25
+local %val = 0
+local %pos = 1
+local %cnt = 2
+local %tmp = 3
+local %k = 4
+$f25_z = CmpEq %val 0
+If $f25_z
+  $f25_z0 = Cast u8x1 48
+  RegionStore u8x1 22 %pos $f25_z0
+  $f25_n1 = Add %pos 1
+  Return $f25_n1
+End
+$f25_lt0 = CmpLt %val 0
+If $f25_lt0
+  $f25_mn = Cast u8x1 45
+  RegionStore u8x1 22 %pos $f25_mn
+  %pos = Add %pos 1
+  %val = Sub 0 %val
+End
+%cnt = 0
+%tmp = %val
+Block
+  Loop
+    $f25_gt = CmpGt %tmp 0
+    $f25_dn = MaskNot $f25_gt
+    BrIf $f25_dn 1
+    $f25_rem = Rem %tmp 10
+    $f25_dig = Add $f25_rem 48
+    $f25_du = Cast u8x1 $f25_dig
+    $f25_tp = Add OFF_DIG_SCR %cnt
+    RegionStore u8x1 22 $f25_tp $f25_du
+    %cnt = Add %cnt 1
+    %tmp = Div %tmp 10
+    Br 0
+  End
+End
+%k = 0
+Block
+  Loop
+    $f25_lt = CmpLt %k %cnt
+    $f25_d2 = MaskNot $f25_lt
+    BrIf $f25_d2 1
+    $f25_r1 = Sub %cnt 1
+    $f25_rv = Sub $f25_r1 %k
+    $f25_t2 = Add OFF_DIG_SCR $f25_rv
+    $f25_d = RegionLoad u8x1 22 $f25_t2
+    RegionStore u8x1 22 %pos $f25_d
+    %pos = Add %pos 1
+    %k = Add %k 1
+    Br 0
+  End
+End
+End %pos
+
+# ============================================================================
+# func 26: find_key_const(obj_idx, seg_off, seg_len) -> val_idx or -1
+# ============================================================================
+Func 26
+local %obj = 0
+local %soff = 1
+local %slen = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f26_lt = CmpLt %i %slen
+    $f26_dn = MaskNot $f26_lt
+    BrIf $f26_dn 1
+    $f26_sp = Add %soff %i
+    $f26_b = ConstDataLoad u8x1 0 $f26_sp
+    RegionStore u8x1 3 %i $f26_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f26_idx = Call json::obj_find_key(%obj, 0, %slen)
+End $f26_idx
+
+# ============================================================================
+# func 27: parse_resp_json(resp_len) -> node_count or <0
+# ============================================================================
+Func 27
+local %rlen = 0
+local %i = 1
+$f27_b1 = CmpLt %rlen 1
+$f27_b2 = CmpGt %rlen 4194304
+$f27_bad = MaskOr $f27_b1 $f27_b2
+If $f27_bad
+  Return ZCA_ERR_JSON
+End
+$f27_cur = RegionLen 0
+$f27_ng = CmpLt $f27_cur %rlen
+If $f27_ng
+  $f27_dl = Sub %rlen $f27_cur
+  _ = RegionGrow 0 $f27_dl
+End
+%i = 0
+Block
+  Loop
+    $f27_lt = CmpLt %i %rlen
+    $f27_dn = MaskNot $f27_lt
+    BrIf $f27_dn 1
+    $f27_b = RegionLoad u8x1 20 %i
+    RegionStore u8x1 0 %i $f27_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f27_rc = Call json::parse(%rlen)
+$f27_err = CmpLt $f27_rc 1
+If $f27_err
+  Return ZCA_ERR_JSON
+End
+End $f27_rc
+
+# ============================================================================
+# func 28: build_url_req(base_kind, path_seg_off, path_seg_len) -> url_len
+# Writes URL to zcah.req[0..url_len).
+# ============================================================================
+Func 28
+local %bkind = 0
+local %poff = 1
+local %plen = 2
+local %pos = 3
+local %blen = 4
+local %i = 5
+$f28_rl = RegionLen 19
+$f28_sm = CmpLt $f28_rl 32768
+If $f28_sm
+  RegionNew u8x1 19 32768
+End
+%pos = 0
+%blen = Call zcactx::get_field(FLD_BASE_OVERRIDE, CTX_SCRATCH)
+$f28_ho = CmpGt %blen 0
+If $f28_ho
+  %i = 0
+  Block
+    Loop
+      $f28_l1 = CmpLt %i %blen
+      $f28_d1 = MaskNot $f28_l1
+      BrIf $f28_d1 1
+      $f28_s1 = Add CTX_SCRATCH %i
+      $f28_b1 = RegionLoad u8x1 17 $f28_s1
+      RegionStore u8x1 19 %pos $f28_b1
+      %pos = Add %pos 1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+Else
+  $f28_iw = CmpEq %bkind 1
+  If $f28_iw
+    %blen = Call zcactx::service_get_url(SVC_LOGIN_WPA, CTX_SCRATCH)
+    $f28_hs = CmpGt %blen 0
+    If $f28_hs
+      %i = 0
+      Block
+        Loop
+          $f28_l2 = CmpLt %i %blen
+          $f28_d2 = MaskNot $f28_l2
+          BrIf $f28_d2 1
+          $f28_s2 = Add CTX_SCRATCH %i
+          $f28_b2 = RegionLoad u8x1 17 $f28_s2
+          RegionStore u8x1 19 %pos $f28_b2
+          %pos = Add %pos 1
+          %i = Add %i 1
+          Br 0
+        End
+      End
+    Else
+      %i = 0
+      Block
+        Loop
+          $f28_l3 = CmpLt %i S_WPA_BASE.len
+          $f28_d3 = MaskNot $f28_l3
+          BrIf $f28_d3 1
+          $f28_s3 = Add S_WPA_BASE.off %i
+          $f28_b3 = ConstDataLoad u8x1 0 $f28_s3
+          RegionStore u8x1 19 %pos $f28_b3
+          %pos = Add %pos 1
+          %i = Add %i 1
+          Br 0
+        End
+      End
+    End
+  Else
+    $f28_ij = CmpEq %bkind 2
+    If $f28_ij
+      %i = 0
+      Block
+        Loop
+          $f28_l4 = CmpLt %i S_JR_BASE.len
+          $f28_d4 = MaskNot $f28_l4
+          BrIf $f28_d4 1
+          $f28_s4 = Add S_JR_BASE.off %i
+          $f28_b4 = ConstDataLoad u8x1 0 $f28_s4
+          RegionStore u8x1 19 %pos $f28_b4
+          %pos = Add %pos 1
+          %i = Add %i 1
+          Br 0
+        End
+      End
+    Else
+      %i = 0
+      Block
+        Loop
+          $f28_l5 = CmpLt %i S_ID_BASE.len
+          $f28_d5 = MaskNot $f28_l5
+          BrIf $f28_d5 1
+          $f28_s5 = Add S_ID_BASE.off %i
+          $f28_b5 = ConstDataLoad u8x1 0 $f28_s5
+          RegionStore u8x1 19 %pos $f28_b5
+          %pos = Add %pos 1
+          %i = Add %i 1
+          Br 0
+        End
+      End
+    End
+  End
+End
+$f28_hb = CmpGt %pos 0
+If $f28_hb
+  $f28_pr = Sub %pos 1
+  $f28_lb = RegionLoad u8x1 19 $f28_pr
+  $f28_li = Cast $f28_lb
+  $f28_sl = CmpEq $f28_li 47
+  If $f28_sl
+    %pos = $f28_pr
+  End
+End
+%i = 0
+Block
+  Loop
+    $f28_lp = CmpLt %i %plen
+    $f28_dp = MaskNot $f28_lp
+    BrIf $f28_dp 1
+    $f28_sp = Add %poff %i
+    $f28_bp = ConstDataLoad u8x1 0 $f28_sp
+    RegionStore u8x1 19 %pos $f28_bp
+    %pos = Add %pos 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+End %pos
+
+# ============================================================================
+# func 29: extract_login_ver(resp_len) -> ver_len (stored at zcaa.buf[OFF_VER..])
+# ============================================================================
+Func 29
+local %rlen = 0
+local %i = 1
+local %j = 2
+local %found = 3
+local %vlen = 4
+local %max_i = 5
+local %zval = 6
+local %ok = 7
+%found = 0
+%vlen = 0
+%max_i = Sub %rlen S_MAIN_PREFIX.len
+%i = 0
+Block
+  Loop
+    $f29_l1 = CmpLt %i %max_i
+    $f29_d1 = MaskNot $f29_l1
+    BrIf $f29_d1 1
+    %j = 0
+    %ok = 1
+    Block
+      Loop
+        $f29_l2 = CmpLt %j S_MAIN_PREFIX.len
+        $f29_d2 = MaskNot $f29_l2
+        BrIf $f29_d2 1
+        $f29_rp = Add %i %j
+        $f29_rb = RegionLoad u8x1 20 $f29_rp
+        $f29_ri = Cast $f29_rb
+        $f29_cp = Add S_MAIN_PREFIX.off %j
+        $f29_cb = ConstDataLoad u8x1 0 $f29_cp
+        $f29_ci = Cast $f29_cb
+        $f29_eq = CmpEq $f29_ri $f29_ci
+        $f29_nq = MaskNot $f29_eq
+        If $f29_nq
+          %ok = 0
+          Br 2
+        End
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    $f29_mok = CmpEq %ok 1
+    If $f29_mok
+      $f29_st = Add %i S_MAIN_PREFIX.len
+      %j = 0
+      Block
+        Loop
+          $f29_c1 = CmpLt %j 48
+          $f29_ps = Add $f29_st %j
+          $f29_c2 = CmpLt $f29_ps %rlen
+          $f29_b2 = MaskAnd $f29_c1 $f29_c2
+          $f29_d3 = MaskNot $f29_b2
+          BrIf $f29_d3 1
+          $f29_b = RegionLoad u8x1 20 $f29_ps
+          $f29_bi = Cast $f29_b
+          $f29_dt = CmpEq $f29_bi 46
+          If $f29_dt
+            $f29_p2 = Add $f29_ps 2
+            $f29_ib = CmpLt $f29_p2 %rlen
+            If $f29_ib
+              $f29_p1 = Add $f29_ps 1
+              $f29_b1 = RegionLoad u8x1 20 $f29_p1
+              $f29_b2u = RegionLoad u8x1 20 $f29_p2
+              $f29_i1 = Cast $f29_b1
+              $f29_i2 = Cast $f29_b2u
+              $f29_ej = CmpEq $f29_i1 106
+              $f29_es = CmpEq $f29_i2 115
+              $f29_js = MaskAnd $f29_ej $f29_es
+              If $f29_js
+                %found = 1
+                Br 4
+              End
+            End
+          End
+          $f29_g0 = CmpLt $f29_bi 48
+          $f29_ge = MaskNot $f29_g0
+          $f29_l9 = CmpGt $f29_bi 57
+          $f29_le = MaskNot $f29_l9
+          $f29_dg = MaskAnd $f29_ge $f29_le
+          $f29_oc = MaskOr $f29_dg $f29_dt
+          $f29_bc = MaskNot $f29_oc
+          If $f29_bc
+            Br 2
+          End
+          $f29_dp = Add OFF_VER %j
+          RegionStore u8x1 22 $f29_dp $f29_b
+          %j = Add %j 1
+          Br 0
+        End
+      End
+      $f29_f1 = CmpEq %found 1
+      $f29_jg = CmpGt %j 0
+      $f29_gt = MaskAnd $f29_f1 $f29_jg
+      If $f29_gt
+        %vlen = %j
+        Br 3
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f29_nv = CmpEq %vlen 0
+If $f29_nv
+  _ = Call 19(S_DEFAULT_VER.off, S_DEFAULT_VER.len, OFF_VER)
+  %vlen = S_DEFAULT_VER.len
+End
+RegionStore i64x1 23 ST_VER_LEN %vlen
+# Optional scan for zpw_ver integer
+%max_i = Sub %rlen S_ZPW_VER_PAT.len
+%i = 0
+Block
+  Loop
+    $f29_zl1 = CmpLt %i %max_i
+    $f29_zd1 = MaskNot $f29_zl1
+    BrIf $f29_zd1 1
+    %j = 0
+    %ok = 1
+    Block
+      Loop
+        $f29_zl2 = CmpLt %j S_ZPW_VER_PAT.len
+        $f29_zd2 = MaskNot $f29_zl2
+        BrIf $f29_zd2 1
+        $f29_zrp = Add %i %j
+        $f29_zrb = RegionLoad u8x1 20 $f29_zrp
+        $f29_zri = Cast $f29_zrb
+        $f29_zcp = Add S_ZPW_VER_PAT.off %j
+        $f29_zcb = ConstDataLoad u8x1 0 $f29_zcp
+        $f29_zci = Cast $f29_zcb
+        $f29_zeq = CmpEq $f29_zri $f29_zci
+        $f29_znq = MaskNot $f29_zeq
+        If $f29_znq
+          %ok = 0
+          Br 2
+        End
+        %j = Add %j 1
+        Br 0
+      End
+    End
+    $f29_zok = CmpEq %ok 1
+    If $f29_zok
+      $f29_zp = Add %i S_ZPW_VER_PAT.len
+      %j = 0
+      %zval = 0
+      Block
+        Loop
+          $f29_zpc = Add $f29_zp %j
+          $f29_zc1 = CmpLt %j 16
+          $f29_zc2 = CmpLt $f29_zpc %rlen
+          $f29_zb2 = MaskAnd $f29_zc1 $f29_zc2
+          $f29_zd3 = MaskNot $f29_zb2
+          BrIf $f29_zd3 1
+          $f29_zb = RegionLoad u8x1 20 $f29_zpc
+          $f29_zbi = Cast $f29_zb
+          $f29_zg0 = CmpLt $f29_zbi 48
+          $f29_zge = MaskNot $f29_zg0
+          $f29_zl9 = CmpGt $f29_zbi 57
+          $f29_zle = MaskNot $f29_zl9
+          $f29_zdg = MaskAnd $f29_zge $f29_zle
+          If $f29_zdg
+            $f29_d = Sub $f29_zbi 48
+            $f29_m10 = Mul %zval 10
+            %zval = Add $f29_m10 $f29_d
+          Else
+            $f29_hd = CmpGt %zval 0
+            If $f29_hd
+              Br 3
+            End
+          End
+          %j = Add %j 1
+          Br 0
+        End
+      End
+      $f29_v1 = CmpGt %zval 100
+      $f29_v2 = CmpLt %zval 100000
+      $f29_vv = MaskAnd $f29_v1 $f29_v2
+      If $f29_vv
+        RegionStore i64x1 18 IDX_ZPW_VER %zval
+        Br 3
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f29_cv = RegionLoad i64x1 18 IDX_ZPW_VER
+$f29_cvp = CmpGt $f29_cv 0
+$f29_cv0 = MaskNot $f29_cvp
+If $f29_cv0
+  RegionStore i64x1 18 IDX_ZPW_VER 645
+End
+$f29_ct = RegionLoad i64x1 18 IDX_ZPW_TYPE
+$f29_ctp = CmpGt $f29_ct 0
+$f29_ct0 = MaskNot $f29_ctp
+If $f29_ct0
+  RegionStore i64x1 18 IDX_ZPW_TYPE 30
+End
+End %vlen
+
+# ============================================================================
+# func 30: ensure_session_defaults(require_existing_imei) -> 0 or <0
+# ============================================================================
+Func 30
+local %req_imei = 0
+local %ulen = 1
+local %ilen = 2
+local %llen = 3
+local %i = 4
+$f30_cv = RegionLoad i64x1 18 IDX_ZPW_VER
+$f30_cvp = CmpGt $f30_cv 0
+$f30_cv0 = MaskNot $f30_cvp
+If $f30_cv0
+  RegionStore i64x1 18 IDX_ZPW_VER 645
+End
+$f30_ct = RegionLoad i64x1 18 IDX_ZPW_TYPE
+$f30_ctp = CmpGt $f30_ct 0
+$f30_ct0 = MaskNot $f30_ctp
+If $f30_ct0
+  RegionStore i64x1 18 IDX_ZPW_TYPE 30
+End
+%ulen = Call zcactx::get_field(FLD_UA, CTX_SCRATCH)
+$f30_up = CmpGt %ulen 0
+$f30_nu = MaskNot $f30_up
+If $f30_nu
+  $f30_rq = CmpEq %req_imei 1
+  If $f30_rq
+    Return ZCA_ERR_AUTH
+  End
+  %i = 0
+  Block
+    Loop
+      $f30_l1 = CmpLt %i S_DEFAULT_UA.len
+      $f30_d1 = MaskNot $f30_l1
+      BrIf $f30_d1 1
+      $f30_s1 = Add S_DEFAULT_UA.off %i
+      $f30_b1 = ConstDataLoad u8x1 0 $f30_s1
+      $f30_p1 = Add CTX_SCRATCH %i
+      RegionStore u8x1 17 $f30_p1 $f30_b1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(FLD_UA, CTX_SCRATCH, S_DEFAULT_UA.len)
+  %ulen = S_DEFAULT_UA.len
+End
+%llen = Call zcactx::get_field(FLD_LANG, CTX_SCRATCH)
+$f30_lp = CmpGt %llen 0
+$f30_nl = MaskNot $f30_lp
+If $f30_nl
+  %i = 0
+  Block
+    Loop
+      $f30_l2 = CmpLt %i S_DEFAULT_LANG.len
+      $f30_d2 = MaskNot $f30_l2
+      BrIf $f30_d2 1
+      $f30_s2 = Add S_DEFAULT_LANG.off %i
+      $f30_b2 = ConstDataLoad u8x1 0 $f30_s2
+      $f30_p2 = Add CTX_SCRATCH %i
+      RegionStore u8x1 17 $f30_p2 $f30_b2
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(FLD_LANG, CTX_SCRATCH, S_DEFAULT_LANG.len)
+End
+%ilen = Call zcactx::get_field(FLD_IMEI, CTX_SCRATCH)
+$f30_ip = CmpGt %ilen 0
+$f30_ni = MaskNot $f30_ip
+If $f30_ni
+  $f30_rq2 = CmpEq %req_imei 1
+  If $f30_rq2
+    Return ZCA_ERR_AUTH
+  End
+  %ulen = Call zcactx::get_field(FLD_UA, CTX_SCRATCH)
+  $f30_cl = RegionLen 13
+  $f30_cs = CmpLt $f30_cl 4096
+  If $f30_cs
+    RegionNew u8x1 13 4096
+  End
+  %i = 0
+  Block
+    Loop
+      $f30_l3 = CmpLt %i %ulen
+      $f30_d3 = MaskNot $f30_l3
+      BrIf $f30_d3 1
+      $f30_s3 = Add CTX_SCRATCH %i
+      $f30_b3 = RegionLoad u8x1 17 $f30_s3
+      RegionStore u8x1 13 %i $f30_b3
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f30_ul = Call zcac::generate_zalo_uuid(0, %ulen, 0)
+  $f30_ue = CmpLt $f30_ul 1
+  If $f30_ue
+    Return $f30_ul
+  End
+  %i = 0
+  Block
+    Loop
+      $f30_l4 = CmpLt %i $f30_ul
+      $f30_d4 = MaskNot $f30_l4
+      BrIf $f30_d4 1
+      $f30_b4 = RegionLoad u8x1 14 %i
+      $f30_p4 = Add CTX_SCRATCH %i
+      RegionStore u8x1 17 $f30_p4 $f30_b4
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(FLD_IMEI, CTX_SCRATCH, $f30_ul)
+End
+End 0
+
+# ============================================================================
+# func 31: append_urlenc_buf(src_off, len, dst_off) -> new_dst_off
+# Copies zcaa.buf[src_off..+len) -> zcac.in -> zcac::url_encode -> zcaa.buf[dst_off..]
+# ============================================================================
+Func 31
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+local %elen = 4
+$f32_cl = RegionLen 13
+$f32_cs = CmpLt $f32_cl 4096
+If $f32_cs
+  RegionNew u8x1 13 4096
+End
+%i = 0
+Block
+  Loop
+    $f32_l1 = CmpLt %i %len
+    $f32_d1 = MaskNot $f32_l1
+    BrIf $f32_d1 1
+    $f32_sp = Add %soff %i
+    $f32_b = RegionLoad u8x1 22 $f32_sp
+    RegionStore u8x1 13 %i $f32_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+%elen = Call zcac::url_encode(0, %len, 0)
+$f32_err = CmpLt %elen 0
+If $f32_err
+  # Fallback raw copy if url_encode returned error
+  $f32_fb = Call 20(%soff, %len, %doff)
+  Return $f32_fb
+End
+%i = 0
+Block
+  Loop
+    $f32_l2 = CmpLt %i %elen
+    $f32_d2 = MaskNot $f32_l2
+    BrIf $f32_d2 1
+    $f32_bo = RegionLoad u8x1 14 %i
+    $f32_dp = Add %doff %i
+    RegionStore u8x1 22 $f32_dp $f32_bo
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f32_res = Add %doff %elen
+End $f32_res
+
+# ============================================================================
+# func 32: complete_login_session(out_json_off, is_qr_mode) -> json_len or <0
+# ============================================================================
+Func 32
+local %out_off = 0
+local %is_qr = 1
+local %pos = 2
+local %ilen = 3
+local %llen = 4
+local %url_len = 5
+local %body_len = 6
+local %dec_len = 7
+local %root_idx = 8
+local %info_idx = 9
+local %v_idx = 10
+local %u_len = 11
+local %k_len = 12
+local %i = 13
+local %url_span = 14
+local %body_span = 15
+local %flags = 16
+local %zver = 17
+local %ztype = 18
+
+# 1. Build getLoginInfo JSON payload
+%pos = Call 19(S_LI_P1.off, S_LI_P1.len, OFF_BODY_SCR)
+%ilen = Call zcactx::get_field(FLD_IMEI, CTX_SCRATCH)
+$f31_ip = CmpGt %ilen 0
+$f31_bi = MaskNot $f31_ip
+If $f31_bi
+  Return ZCA_ERR_AUTH
+End
+_ = Call 22(CTX_SCRATCH, %ilen, OFF_TMP_SCR)
+%pos = Call 24(OFF_TMP_SCR, %ilen, %pos)
+%pos = Call 19(S_LI_P2.off, S_LI_P2.len, %pos)
+%llen = Call zcactx::get_field(FLD_LANG, CTX_SCRATCH)
+$f31_hl = CmpGt %llen 0
+If $f31_hl
+  _ = Call 22(CTX_SCRATCH, %llen, OFF_TMP_SCR)
+  %pos = Call 24(OFF_TMP_SCR, %llen, %pos)
+Else
+  %pos = Call 19(S_DEFAULT_LANG.off, S_DEFAULT_LANG.len, %pos)
+End
+%pos = Call 19(S_LI_P3.off, S_LI_P3.len, %pos)
+$f31_ns = SysClockGettime 0
+$f31_ms = Div $f31_ns 1000000
+%pos = Call 25($f31_ms, %pos)
+%pos = Call 19(S_J_CLOSE.off, S_J_CLOSE.len, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+
+# Copy URL, signkey type ("getlogininfo"), and body into zcah.req
+%url_len = Call 28(1, S_PATH_GETLOGIN.off, S_PATH_GETLOGIN.len)
+%i = 0
+Block
+  Loop
+    $f31_l1 = CmpLt %i S_SIGN_GETLOGIN.len
+    $f31_d1 = MaskNot $f31_l1
+    BrIf $f31_d1 1
+    $f31_s1 = Add S_SIGN_GETLOGIN.off %i
+    $f31_b1 = ConstDataLoad u8x1 0 $f31_s1
+    $f31_p1 = Add REQ_HDR_OFF %i
+    RegionStore u8x1 19 $f31_p1 $f31_b1
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+$f31_ts = Shl S_SIGN_GETLOGIN.len 8
+%flags = BitOr 3 $f31_ts
+%dec_len = Call zcah::request_encrypted(1, %url_span, %body_span, %flags)
+$f31_e1 = CmpLt %dec_len 1
+If $f31_e1
+  _ = Call zcac::zero_keys()
+  Return %dec_len
+End
+
+# 2. Parse decrypted getLoginInfo JSON
+$f31_nc = Call 27(%dec_len)
+$f31_pe = CmpLt $f31_nc 1
+If $f31_pe
+  _ = Call zcac::zero_keys()
+  Return ZCA_ERR_JSON
+End
+%root_idx = 0
+%v_idx = Call 26(%root_idx, K_ERROR_CODE.off, K_ERROR_CODE.len)
+$f31_e0 = CmpLt %v_idx 0
+$f31_he = MaskNot $f31_e0
+If $f31_he
+  $f31_ek = Call json::node_kind(%v_idx)
+  $f31_en = CmpEq $f31_ek JKIND_NUMBER
+  If $f31_en
+    $f31_ev = Call json::read_i64(%v_idx)
+    $f31_ez = CmpEq $f31_ev 0
+    $f31_nz = MaskNot $f31_ez
+    If $f31_nz
+      RegionStore i64x1 21 1 $f31_ev
+      _ = Call zcac::zero_keys()
+      Return ZCA_ERR_API
+    End
+  End
+End
+%info_idx = %root_idx
+%v_idx = Call 26(%root_idx, K_DATA.off, K_DATA.len)
+$f31_d0 = CmpLt %v_idx 0
+$f31_hd = MaskNot $f31_d0
+If $f31_hd
+  $f31_dk = Call json::node_kind(%v_idx)
+  $f31_do = CmpEq $f31_dk JKIND_OBJECT
+  If $f31_do
+    %info_idx = %v_idx
+  End
+End
+
+# Extract uid
+%v_idx = Call 26(%info_idx, K_UID.off, K_UID.len)
+$f31_nu = CmpLt %v_idx 0
+If $f31_nu
+  _ = Call zcac::zero_keys()
+  Return ZCA_ERR_AUTH
+End
+$f31_uk = Call json::node_kind(%v_idx)
+$f31_us = CmpEq $f31_uk JKIND_STRING
+If $f31_us
+  %u_len = Call json::unescape_str(%v_idx, 0)
+  $f31_ub = CmpLt %u_len 1
+  If $f31_ub
+    _ = Call zcac::zero_keys()
+    Return ZCA_ERR_AUTH
+  End
+  _ = Call 23(0, %u_len, OFF_UID)
+Else
+  $f31_un = CmpEq $f31_uk JKIND_NUMBER
+  If $f31_un
+    $f31_uo = Call json::node_off(%v_idx)
+    %u_len = Call json::node_len(%v_idx)
+    %i = 0
+    Block
+      Loop
+        $f31_l2 = CmpLt %i %u_len
+        $f31_d2 = MaskNot $f31_l2
+        BrIf $f31_d2 1
+        $f31_s2 = Add $f31_uo %i
+        $f31_b2 = RegionLoad u8x1 0 $f31_s2
+        $f31_p2 = Add OFF_UID %i
+        RegionStore u8x1 22 $f31_p2 $f31_b2
+        %i = Add %i 1
+        Br 0
+      End
+    End
+  Else
+    _ = Call zcac::zero_keys()
+    Return ZCA_ERR_AUTH
+  End
+End
+RegionStore i64x1 23 ST_UID_LEN %u_len
+%i = 0
+Block
+  Loop
+    $f31_l3 = CmpLt %i %u_len
+    $f31_d3 = MaskNot $f31_l3
+    BrIf $f31_d3 1
+    $f31_s3 = Add OFF_UID %i
+    $f31_b3 = RegionLoad u8x1 22 $f31_s3
+    $f31_p3 = Add CTX_SCRATCH %i
+    RegionStore u8x1 17 $f31_p3 $f31_b3
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = Call zcactx::set_field(FLD_UID, CTX_SCRATCH, %u_len)
+
+# Extract secret_key ("zpw_enk" or fallback "secret_key")
+%v_idx = Call 26(%info_idx, K_ZPW_ENK.off, K_ZPW_ENK.len)
+$f31_mk = CmpLt %v_idx 0
+If $f31_mk
+  %v_idx = Call 26(%info_idx, K_SECRET_KEY.off, K_SECRET_KEY.len)
+End
+$f31_nk = CmpLt %v_idx 0
+If $f31_nk
+  _ = Call zcac::zero_keys()
+  Return ZCA_ERR_AUTH
+End
+%k_len = Call json::unescape_str(%v_idx, 0)
+$f31_kb = CmpLt %k_len 1
+If $f31_kb
+  _ = Call zcac::zero_keys()
+  Return ZCA_ERR_AUTH
+End
+%i = 0
+Block
+  Loop
+    $f31_l4 = CmpLt %i %k_len
+    $f31_d4 = MaskNot $f31_l4
+    BrIf $f31_d4 1
+    $f31_b4 = RegionLoad u8x1 3 %i
+    $f31_p4 = Add CTX_SCRATCH %i
+    RegionStore u8x1 17 $f31_p4 $f31_b4
+    $f31_z4 = Cast u8x1 0
+    RegionStore u8x1 3 %i $f31_z4
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = Call zcactx::set_field(FLD_SECRET_KEY, CTX_SCRATCH, %k_len)
+%i = 0
+Block
+  Loop
+    $f31_l5 = CmpLt %i %k_len
+    $f31_d5 = MaskNot $f31_l5
+    BrIf $f31_d5 1
+    $f31_p5 = Add CTX_SCRATCH %i
+    $f31_z5 = Cast u8x1 0
+    RegionStore u8x1 17 $f31_p5 $f31_z5
+    %i = Add %i 1
+    Br 0
+  End
+End
+
+# Load service_map + zpw_ws into zcactx
+$f31_io = Call json::node_off(%info_idx)
+$f31_il = Call json::node_len(%info_idx)
+$f31_cl = CmpLt $f31_il 131072
+If $f31_cl
+  %i = 0
+  Block
+    Loop
+      $f31_l6 = CmpLt %i $f31_il
+      $f31_d6 = MaskNot $f31_l6
+      BrIf $f31_d6 1
+      $f31_s6 = Add $f31_io %i
+      $f31_b6 = RegionLoad u8x1 0 $f31_s6
+      $f31_p6 = Add CTX_SCRATCH %i
+      RegionStore u8x1 17 $f31_p6 $f31_b6
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f31_sm = Call 18(CTX_SCRATCH, $f31_il)
+  _ = Call zcactx::service_map_load_json($f31_sm)
+End
+
+# 3. Call getServerInfo
+%zver = RegionLoad i64x1 18 IDX_ZPW_VER
+%ztype = RegionLoad i64x1 18 IDX_ZPW_TYPE
+%pos = Call 19(S_SI_P1.off, S_SI_P1.len, OFF_BODY_SCR)
+%pos = Call 25(%zver, %pos)
+%pos = Call 19(S_SI_P2.off, S_SI_P2.len, %pos)
+%ilen = Call zcactx::get_field(FLD_IMEI, CTX_SCRATCH)
+_ = Call 22(CTX_SCRATCH, %ilen, OFF_TMP_SCR)
+%pos = Call 24(OFF_TMP_SCR, %ilen, %pos)
+%pos = Call 19(S_SI_P3.off, S_SI_P3.len, %pos)
+%pos = Call 25(%ztype, %pos)
+%pos = Call 19(S_J_CLOSE.off, S_J_CLOSE.len, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+
+%url_len = Call 28(1, S_PATH_GETSERVER.off, S_PATH_GETSERVER.len)
+%i = 0
+Block
+  Loop
+    $f31_l7 = CmpLt %i S_SIGN_GETSERVER.len
+    $f31_d7 = MaskNot $f31_l7
+    BrIf $f31_d7 1
+    $f31_s7 = Add S_SIGN_GETSERVER.off %i
+    $f31_b7 = ConstDataLoad u8x1 0 $f31_s7
+    $f31_p7 = Add REQ_HDR_OFF %i
+    RegionStore u8x1 19 $f31_p7 $f31_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+$f31_ss = Shl S_SIGN_GETSERVER.len 8
+%flags = BitOr 14 $f31_ss
+$f31_sr = Call zcah::request_encrypted(1, %url_span, %body_span, %flags)
+_ = Call zcac::zero_keys()
+$f31_se = CmpLt $f31_sr 0
+If $f31_se
+  Return $f31_sr
+End
+
+RegionStore i64x1 18 IDX_LOGGED_IN 1
+
+# 4. Format summary JSON into staging, copy to out_off
+$f31_qm = CmpEq %is_qr 1
+If $f31_qm
+  %pos = Call 19(S_J_CONF_P1.off, S_J_CONF_P1.len, OFF_JSON_STAGE)
+Else
+  %pos = Call 19(S_J_LOGGED_P1.off, S_J_LOGGED_P1.len, OFF_JSON_STAGE)
+End
+%pos = Call 24(OFF_UID, %u_len, %pos)
+%pos = Call 19(S_J_SESS_P2.off, S_J_SESS_P2.len, %pos)
+$f31_wc = RegionLoad i64x1 18 IDX_WS_COUNT
+%pos = Call 25($f31_wc, %pos)
+%pos = Call 19(S_J_SESS_CC.off, S_J_SESS_CC.len, %pos)
+$f31_cc = RegionLoad i64x1 18 IDX_COOKIE_COUNT
+%pos = Call 25($f31_cc, %pos)
+%pos = Call 19(S_J_SESS_VER.off, S_J_SESS_VER.len, %pos)
+%pos = Call 25(%zver, %pos)
+%pos = Call 19(S_J_SESS_TYPE.off, S_J_SESS_TYPE.len, %pos)
+%pos = Call 25(%ztype, %pos)
+If $f31_qm
+  %pos = Call 19(S_J_SESS_DNAME.off, S_J_SESS_DNAME.len, %pos)
+  $f31_dl = RegionLoad i64x1 23 ST_DNAME_LEN
+  %pos = Call 24(OFF_DNAME, $f31_dl, %pos)
+  %pos = Call 19(S_J_SESS_AVATAR.off, S_J_SESS_AVATAR.len, %pos)
+  $f31_al = RegionLoad i64x1 23 ST_AVATAR_LEN
+  %pos = Call 24(OFF_AVATAR, $f31_al, %pos)
+  %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+Else
+  %pos = Call 19(S_J_CLOSE.off, S_J_CLOSE.len, %pos)
+End
+$f31_jl = Sub %pos OFF_JSON_STAGE
+$f31_ec = Add %out_off $f31_jl
+$f31_o1 = CmpLt %out_off 0
+$f31_o2 = CmpGt $f31_ec OFF_VER
+$f31_ob = MaskOr $f31_o1 $f31_o2
+If $f31_ob
+  Return ZCA_ERR_BUFFER_TOO_SMALL
+End
+_ = Call 20(OFF_JSON_STAGE, $f31_jl, %out_off)
+RegionStore i64x1 23 ST_INFO_OFF %out_off
+RegionStore i64x1 23 ST_INFO_LEN $f31_jl
+End $f31_jl
+
+# ============================================================================
+# EXPORT func 33: zcaa::init() -> 0
+# ============================================================================
+$fn_init = Func zcaa::init
+$f33_bl = RegionLen 22
+$f33_bs = CmpLt $f33_bl ZCAA_BUF_MAX
+If $f33_bs
+  RegionNew u8x1 22 ZCAA_BUF_MAX
+End
+$f33_sl = RegionLen 23
+$f33_ss = CmpLt $f33_sl ZCAA_STATE_WORDS
+If $f33_ss
+  RegionNew i64x1 23 ZCAA_STATE_WORDS
+End
+RegionStore i64x1 23 ST_QR_STATE QR_IDLE
+RegionStore i64x1 23 ST_QR_B64_LEN 0
+RegionStore i64x1 23 ST_INFO_OFF 0
+RegionStore i64x1 23 ST_INFO_LEN 0
+RegionStore i64x1 23 ST_QR_TTL_MS 100000
+RegionStore i64x1 23 ST_ABORTED 0
+_ = Call json::init()
+End 0
+
+# ============================================================================
+# EXPORT func 34: zcaa::qr_start(out_json_off) -> out_json_len | <0
+# ============================================================================
+Func zcaa::qr_start
+local %out_off = 0
+local %url_len = 1
+local %body_len = 2
+local %rlen = 3
+local %vlen = 4
+local %pos = 5
+local %data_idx = 6
+local %v_idx = 7
+local %clen = 8
+local %img_len = 9
+local %img_src = 10
+local %i = 11
+local %url_span = 12
+local %body_span = 13
+local %pmatch = 14
+
+$f34_b1 = CmpLt %out_off 0
+$f34_b2 = CmpGt %out_off OFF_VER
+$f34_bo = MaskOr $f34_b1 $f34_b2
+If $f34_bo
+  Return ZCA_ERR_INVALID_ARG
+End
+_ = Call zcaa::init()
+$f34_dr = Call 30(0)
+$f34_de = CmpLt $f34_dr 0
+If $f34_de
+  Return $f34_dr
+End
+
+# Step 1: GET login page
+%url_len = Call 28(0, S_PATH_LOGIN_PAGE.off, S_PATH_LOGIN_PAGE.len)
+%url_span = Call 18(0, %url_len)
+%rlen = Call zcah::request_raw(1, %url_span, 0, 0)
+$f34_e1 = CmpLt %rlen 0
+If $f34_e1
+  Return %rlen
+End
+%vlen = Call 29(%rlen)
+RegionStore i64x1 23 ST_QR_STATE QR_BOOTSTRAPPED
+
+# Step 2: POST /account/logininfo
+%pos = Call 19(S_FORM_CONT_PC.off, S_FORM_CONT_PC.len, OFF_BODY_SCR)
+%pos = Call 20(OFF_VER, %vlen, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+%url_len = Call 28(0, S_PATH_LOGININFO.off, S_PATH_LOGININFO.len)
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+%rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
+$f34_e2 = CmpLt %rlen 0
+If $f34_e2
+  Return %rlen
+End
+
+# Step 3: POST /account/verify-client
+%pos = Call 19(S_FORM_VERIFY.off, S_FORM_VERIFY.len, OFF_BODY_SCR)
+%pos = Call 20(OFF_VER, %vlen, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+%url_len = Call 28(0, S_PATH_VERIFY.off, S_PATH_VERIFY.len)
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+%rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
+$f34_e3 = CmpLt %rlen 0
+If $f34_e3
+  Return %rlen
+End
+
+# Step 4: POST /account/authen/qr/generate
+%pos = Call 19(S_FORM_CONT_PC.off, S_FORM_CONT_PC.len, OFF_BODY_SCR)
+%pos = Call 20(OFF_VER, %vlen, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+%url_len = Call 28(0, S_PATH_QR_GEN.off, S_PATH_QR_GEN.len)
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+%rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
+$f34_e4 = CmpLt %rlen 1
+If $f34_e4
+  Return %rlen
+End
+
+# Parse generate JSON
+$f34_nc = Call 27(%rlen)
+$f34_pe = CmpLt $f34_nc 1
+If $f34_pe
+  Return ZCA_ERR_JSON
+End
+%v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
+$f34_ec0 = CmpLt %v_idx 0
+$f34_hec = MaskNot $f34_ec0
+If $f34_hec
+  $f34_ek = Call json::node_kind(%v_idx)
+  $f34_en = CmpEq $f34_ek JKIND_NUMBER
+  If $f34_en
+    $f34_ev = Call json::read_i64(%v_idx)
+    $f34_ez = CmpEq $f34_ev 0
+    $f34_nz = MaskNot $f34_ez
+    If $f34_nz
+      RegionStore i64x1 21 1 $f34_ev
+      Return ZCA_ERR_API
+    End
+  End
+End
+%data_idx = Call 26(0, K_DATA.off, K_DATA.len)
+$f34_nd = CmpLt %data_idx 0
+If $f34_nd
+  Return ZCA_ERR_JSON
+End
+$f34_dk = Call json::node_kind(%data_idx)
+$f34_do = CmpEq $f34_dk JKIND_OBJECT
+$f34_no = MaskNot $f34_do
+If $f34_no
+  Return ZCA_ERR_JSON
+End
+
+# Extract data.code
+%v_idx = Call 26(%data_idx, K_CODE.off, K_CODE.len)
+$f34_nc0 = CmpLt %v_idx 0
+If $f34_nc0
+  Return ZCA_ERR_JSON
+End
+%clen = Call json::unescape_str(%v_idx, 0)
+$f34_c1 = CmpLt %clen 1
+$f34_c2 = CmpGt %clen 250
+$f34_cb = MaskOr $f34_c1 $f34_c2
+If $f34_cb
+  Return ZCA_ERR_JSON
+End
+_ = Call 23(0, %clen, OFF_CODE)
+RegionStore i64x1 23 ST_CODE_LEN %clen
+
+# Extract optional data.token
+%v_idx = Call 26(%data_idx, K_TOKEN.off, K_TOKEN.len)
+$f34_t0 = CmpLt %v_idx 0
+$f34_ht = MaskNot $f34_t0
+If $f34_ht
+  $f34_tl = Call json::unescape_str(%v_idx, 0)
+  $f34_ta = CmpGt $f34_tl 0
+  $f34_tb = CmpLt $f34_tl 250
+  $f34_tok = MaskAnd $f34_ta $f34_tb
+  If $f34_tok
+    _ = Call 23(0, $f34_tl, OFF_TOKEN)
+    RegionStore i64x1 23 ST_TOKEN_LEN $f34_tl
+  End
+End
+
+# Extract data.image, strip optional "data:image/png;base64,"
+%v_idx = Call 26(%data_idx, K_IMAGE.off, K_IMAGE.len)
+$f34_ni = CmpLt %v_idx 0
+If $f34_ni
+  Return ZCA_ERR_JSON
+End
+%img_len = Call json::unescape_str(%v_idx, 0)
+$f34_i1 = CmpLt %img_len 1
+$f34_i2 = CmpGt %img_len 524288
+$f34_ib = MaskOr $f34_i1 $f34_i2
+If $f34_ib
+  Return ZCA_ERR_JSON
+End
+%img_src = 0
+$f34_lp = CmpLt %img_len S_DATA_URI_PNG.len
+$f34_gp = MaskNot $f34_lp
+If $f34_gp
+  %i = 0
+  %pmatch = 1
+  Block
+    Loop
+      $f34_pl = CmpLt %i S_DATA_URI_PNG.len
+      $f34_pd = MaskNot $f34_pl
+      BrIf $f34_pd 1
+      $f34_jb = RegionLoad u8x1 3 %i
+      $f34_ji = Cast $f34_jb
+      $f34_cp = Add S_DATA_URI_PNG.off %i
+      $f34_cb2 = ConstDataLoad u8x1 0 $f34_cp
+      $f34_ci = Cast $f34_cb2
+      $f34_eq = CmpEq $f34_ji $f34_ci
+      $f34_nq = MaskNot $f34_eq
+      If $f34_nq
+        %pmatch = 0
+        Br 2
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f34_pm = CmpEq %pmatch 1
+  If $f34_pm
+    %img_src = S_DATA_URI_PNG.len
+    %img_len = Sub %img_len S_DATA_URI_PNG.len
+  End
+End
+_ = Call 23(%img_src, %img_len, OFF_QR_B64)
+RegionStore i64x1 23 ST_QR_B64_LEN %img_len
+
+# Record monotonic start ms & state = Generated (2)
+$f34_ns = SysClockGettime 1
+$f34_ms = Div $f34_ns 1000000
+RegionStore i64x1 23 ST_QR_START_MS $f34_ms
+RegionStore i64x1 23 ST_QR_STATE QR_GENERATED
+
+# Build output JSON in staging area, copy to out_off
+%pos = Call 19(S_J_GEN_P1.off, S_J_GEN_P1.len, OFF_JSON_STAGE)
+%pos = Call 24(OFF_CODE, %clen, %pos)
+%pos = Call 19(S_J_GEN_P2.off, S_J_GEN_P2.len, %pos)
+%pos = Call 24(OFF_QR_B64, %img_len, %pos)
+%pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+$f34_jl = Sub %pos OFF_JSON_STAGE
+$f34_ec = Add %out_off $f34_jl
+$f34_ob = CmpGt $f34_ec OFF_VER
+If $f34_ob
+  Return ZCA_ERR_BUFFER_TOO_SMALL
+End
+_ = Call 20(OFF_JSON_STAGE, $f34_jl, %out_off)
+RegionStore i64x1 23 ST_INFO_OFF %out_off
+RegionStore i64x1 23 ST_INFO_LEN $f34_jl
+End $f34_jl
+
+# ============================================================================
+# EXPORT func 35: zcaa::qr_poll_step(timeout_ms, out_json_off) -> state_code | <0
+# ============================================================================
+Func zcaa::qr_poll_step
+local %timeout_ms = 0
+local %out_off = 1
+local %st = 2
+local %ab = 3
+local %pos = 4
+local %jlen = 5
+local %clen = 6
+local %vlen = 7
+local %url_len = 8
+local %body_len = 9
+local %rlen = 10
+local %ec = 11
+local %v_idx = 12
+local %d_idx = 13
+local %av_len = 14
+local %dn_len = 15
+local %url_span = 16
+local %body_span = 17
+
+$f35_b1 = CmpLt %out_off 0
+$f35_b2 = CmpGt %out_off OFF_VER
+$f35_bo = MaskOr $f35_b1 $f35_b2
+If $f35_bo
+  Return ZCA_ERR_INVALID_ARG
+End
+%ab = RegionLoad i64x1 23 ST_ABORTED
+%st = RegionLoad i64x1 23 ST_QR_STATE
+$f35_a0 = CmpEq %ab 0
+$f35_an = MaskNot $f35_a0
+$f35_sa = CmpEq %st QR_ABORTED
+$f35_ab = MaskOr $f35_an $f35_sa
+If $f35_ab
+  RegionStore i64x1 23 ST_QR_STATE QR_ABORTED
+  _ = Call 19(S_J_ABORTED.off, S_J_ABORTED.len, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN S_J_ABORTED.len
+  Return ZCA_ERR_QR_ABORTED
+End
+$f35_se = CmpEq %st QR_EXPIRED
+If $f35_se
+  Return ZCA_ERR_QR_EXPIRED
+End
+$f35_sd = CmpEq %st QR_DECLINED
+If $f35_sd
+  Return ZCA_ERR_QR_DECLINED
+End
+$f35_sc = CmpEq %st QR_CONFIRMED
+If $f35_sc
+  Return QR_CONFIRMED
+End
+$f35_ig = CmpEq %st QR_GENERATED
+$f35_is = CmpEq %st QR_SCANNED
+$f35_ok = MaskOr $f35_ig $f35_is
+$f35_no = MaskNot $f35_ok
+If $f35_no
+  Return ZCA_ERR_INVALID_ARG
+End
+
+# Check local QR TTL expiration
+$f35_ns = SysClockGettime 1
+$f35_nm = Div $f35_ns 1000000
+$f35_sm = RegionLoad i64x1 23 ST_QR_START_MS
+$f35_tm = RegionLoad i64x1 23 ST_QR_TTL_MS
+$f35_el = Sub $f35_nm $f35_sm
+$f35_tp = CmpGt $f35_tm 0
+$f35_lt = CmpLt $f35_el $f35_tm
+$f35_ge = MaskNot $f35_lt
+$f35_ex = MaskAnd $f35_tp $f35_ge
+If $f35_ex
+  RegionStore i64x1 23 ST_QR_STATE QR_EXPIRED
+  _ = Call 19(S_J_EXPIRED.off, S_J_EXPIRED.len, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN S_J_EXPIRED.len
+  Return ZCA_ERR_QR_EXPIRED
+End
+
+$f35_ht = CmpGt %timeout_ms 0
+If $f35_ht
+  RegionStore i64x1 21 3 %timeout_ms
+Else
+  RegionStore i64x1 21 3 30000
+End
+
+%clen = RegionLoad i64x1 23 ST_CODE_LEN
+%vlen = RegionLoad i64x1 23 ST_VER_LEN
+
+# ---- Branch A: Generated (2) -> POST /account/authen/qr/waiting-scan ----
+If $f35_ig
+  %pos = Call 19(S_FORM_CODE.off, S_FORM_CODE.len, OFF_BODY_SCR)
+  %pos = Call 31(OFF_CODE, %clen, %pos)
+  %pos = Call 19(S_FORM_SCAN_MID.off, S_FORM_SCAN_MID.len, %pos)
+  %pos = Call 20(OFF_VER, %vlen, %pos)
+  %body_len = Sub %pos OFF_BODY_SCR
+  %url_len = Call 28(0, S_PATH_QR_SCAN.off, S_PATH_QR_SCAN.len)
+  _ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+  %url_span = Call 18(0, %url_len)
+  %body_span = Call 18(REQ_BODY_OFF, %body_len)
+  %rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
+  $f35_r1 = CmpLt %rlen 1
+  If $f35_r1
+    Return %rlen
+  End
+  $f35_n1 = Call 27(%rlen)
+  $f35_p1 = CmpLt $f35_n1 1
+  If $f35_p1
+    Return ZCA_ERR_JSON
+  End
+  %ec = 0
+  %v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
+  $f35_e0 = CmpLt %v_idx 0
+  $f35_he = MaskNot $f35_e0
+  If $f35_he
+    $f35_ek = Call json::node_kind(%v_idx)
+    $f35_en = CmpEq $f35_ek JKIND_NUMBER
+    If $f35_en
+      %ec = Call json::read_i64(%v_idx)
+    End
+  End
+  $f35_w8 = CmpEq %ec 8
+  If $f35_w8
+    _ = Call 19(S_J_WAIT_GEN.off, S_J_WAIT_GEN.len, %out_off)
+    RegionStore i64x1 23 ST_INFO_OFF %out_off
+    RegionStore i64x1 23 ST_INFO_LEN S_J_WAIT_GEN.len
+    Return QR_GENERATED
+  End
+  $f35_d13 = CmpEq %ec -13
+  If $f35_d13
+    RegionStore i64x1 23 ST_QR_STATE QR_DECLINED
+    %pos = Call 19(S_J_DECL_P1.off, S_J_DECL_P1.len, OFF_JSON_STAGE)
+    %pos = Call 24(OFF_CODE, %clen, %pos)
+    %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+    %jlen = Sub %pos OFF_JSON_STAGE
+    _ = Call 20(OFF_JSON_STAGE, %jlen, %out_off)
+    RegionStore i64x1 23 ST_INFO_OFF %out_off
+    RegionStore i64x1 23 ST_INFO_LEN %jlen
+    Return ZCA_ERR_QR_DECLINED
+  End
+  $f35_x1 = CmpEq %ec -14
+  $f35_x2 = CmpEq %ec -11
+  $f35_x3 = CmpEq %ec 14
+  $f35_x4 = CmpEq %ec -104
+  $f35_xa = MaskOr $f35_x1 $f35_x2
+  $f35_xb = MaskOr $f35_x3 $f35_x4
+  $f35_xc = MaskOr $f35_xa $f35_xb
+  If $f35_xc
+    RegionStore i64x1 23 ST_QR_STATE QR_EXPIRED
+    _ = Call 19(S_J_EXPIRED.off, S_J_EXPIRED.len, %out_off)
+    RegionStore i64x1 23 ST_INFO_OFF %out_off
+    RegionStore i64x1 23 ST_INFO_LEN S_J_EXPIRED.len
+    Return ZCA_ERR_QR_EXPIRED
+  End
+  $f35_ez = CmpEq %ec 0
+  $f35_nz = MaskNot $f35_ez
+  If $f35_nz
+    RegionStore i64x1 21 1 %ec
+    Return ZCA_ERR_API
+  End
+  %d_idx = Call 26(0, K_DATA.off, K_DATA.len)
+  $f35_nd = CmpLt %d_idx 0
+  If $f35_nd
+    Return ZCA_ERR_JSON
+  End
+  %av_len = 0
+  %v_idx = Call 26(%d_idx, K_AVATAR.off, K_AVATAR.len)
+  $f35_a1 = CmpLt %v_idx 0
+  $f35_ha = MaskNot $f35_a1
+  If $f35_ha
+    $f35_ak = Call json::node_kind(%v_idx)
+    $f35_as = CmpEq $f35_ak JKIND_STRING
+    If $f35_as
+      $f35_al = Call json::unescape_str(%v_idx, 0)
+      $f35_ag = CmpGt $f35_al 0
+      $f35_am = CmpLt $f35_al 4090
+      $f35_ao = MaskAnd $f35_ag $f35_am
+      If $f35_ao
+        _ = Call 23(0, $f35_al, OFF_AVATAR)
+        %av_len = $f35_al
+      End
+    End
+  End
+  %dn_len = 0
+  %v_idx = Call 26(%d_idx, K_DISPLAY_NAME.off, K_DISPLAY_NAME.len)
+  $f35_n0 = CmpLt %v_idx 0
+  $f35_hn = MaskNot $f35_n0
+  If $f35_hn
+    $f35_nk = Call json::node_kind(%v_idx)
+    $f35_ns2 = CmpEq $f35_nk JKIND_STRING
+    If $f35_ns2
+      $f35_dl = Call json::unescape_str(%v_idx, 0)
+      $f35_dg = CmpGt $f35_dl 0
+      $f35_dm = CmpLt $f35_dl 1020
+      $f35_do = MaskAnd $f35_dg $f35_dm
+      If $f35_do
+        _ = Call 23(0, $f35_dl, OFF_DNAME)
+        %dn_len = $f35_dl
+      End
+    End
+  End
+  RegionStore i64x1 23 ST_AVATAR_LEN %av_len
+  RegionStore i64x1 23 ST_DNAME_LEN %dn_len
+  RegionStore i64x1 23 ST_QR_STATE QR_SCANNED
+  %pos = Call 19(S_J_SCAN_P1.off, S_J_SCAN_P1.len, OFF_JSON_STAGE)
+  %pos = Call 24(OFF_AVATAR, %av_len, %pos)
+  %pos = Call 19(S_J_SCAN_P2.off, S_J_SCAN_P2.len, %pos)
+  %pos = Call 24(OFF_DNAME, %dn_len, %pos)
+  %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+  %jlen = Sub %pos OFF_JSON_STAGE
+  _ = Call 20(OFF_JSON_STAGE, %jlen, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN %jlen
+  Return QR_SCANNED
+End
+
+# ---- Branch B: Scanned (3) -> POST /account/authen/qr/waiting-confirm ----
+%pos = Call 19(S_FORM_CODE.off, S_FORM_CODE.len, OFF_BODY_SCR)
+%pos = Call 31(OFF_CODE, %clen, %pos)
+%pos = Call 19(S_FORM_CONF_MID.off, S_FORM_CONF_MID.len, %pos)
+%pos = Call 20(OFF_VER, %vlen, %pos)
+%body_len = Sub %pos OFF_BODY_SCR
+%url_len = Call 28(0, S_PATH_QR_CONFIRM.off, S_PATH_QR_CONFIRM.len)
+_ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
+%url_span = Call 18(0, %url_len)
+%body_span = Call 18(REQ_BODY_OFF, %body_len)
+%rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
+$f35_r2 = CmpLt %rlen 1
+If $f35_r2
+  Return %rlen
+End
+$f35_n2 = Call 27(%rlen)
+$f35_p2 = CmpLt $f35_n2 1
+If $f35_p2
+  Return ZCA_ERR_JSON
+End
+%ec = 0
+%v_idx = Call 26(0, K_ERROR_CODE.off, K_ERROR_CODE.len)
+$f35_ce0 = CmpLt %v_idx 0
+$f35_che = MaskNot $f35_ce0
+If $f35_che
+  $f35_cek = Call json::node_kind(%v_idx)
+  $f35_cen = CmpEq $f35_cek JKIND_NUMBER
+  If $f35_cen
+    %ec = Call json::read_i64(%v_idx)
+  End
+End
+$f35_cw8 = CmpEq %ec 8
+If $f35_cw8
+  %av_len = RegionLoad i64x1 23 ST_AVATAR_LEN
+  %dn_len = RegionLoad i64x1 23 ST_DNAME_LEN
+  %pos = Call 19(S_J_SCAN_W1.off, S_J_SCAN_W1.len, OFF_JSON_STAGE)
+  %pos = Call 24(OFF_AVATAR, %av_len, %pos)
+  %pos = Call 19(S_J_SCAN_P2.off, S_J_SCAN_P2.len, %pos)
+  %pos = Call 24(OFF_DNAME, %dn_len, %pos)
+  %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+  %jlen = Sub %pos OFF_JSON_STAGE
+  _ = Call 20(OFF_JSON_STAGE, %jlen, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN %jlen
+  Return QR_SCANNED
+End
+$f35_cd13 = CmpEq %ec -13
+If $f35_cd13
+  RegionStore i64x1 23 ST_QR_STATE QR_DECLINED
+  %pos = Call 19(S_J_DECL_P1.off, S_J_DECL_P1.len, OFF_JSON_STAGE)
+  %pos = Call 24(OFF_CODE, %clen, %pos)
+  %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+  %jlen = Sub %pos OFF_JSON_STAGE
+  _ = Call 20(OFF_JSON_STAGE, %jlen, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN %jlen
+  Return ZCA_ERR_QR_DECLINED
+End
+$f35_cx1 = CmpEq %ec -14
+$f35_cx2 = CmpEq %ec -11
+$f35_cx3 = CmpEq %ec 14
+$f35_cx4 = CmpEq %ec -104
+$f35_cxa = MaskOr $f35_cx1 $f35_cx2
+$f35_cxb = MaskOr $f35_cx3 $f35_cx4
+$f35_cxc = MaskOr $f35_cxa $f35_cxb
+If $f35_cxc
+  RegionStore i64x1 23 ST_QR_STATE QR_EXPIRED
+  _ = Call 19(S_J_EXPIRED.off, S_J_EXPIRED.len, %out_off)
+  RegionStore i64x1 23 ST_INFO_OFF %out_off
+  RegionStore i64x1 23 ST_INFO_LEN S_J_EXPIRED.len
+  Return ZCA_ERR_QR_EXPIRED
+End
+$f35_cez = CmpEq %ec 0
+$f35_cnz = MaskNot $f35_cez
+If $f35_cnz
+  RegionStore i64x1 21 1 %ec
+  Return ZCA_ERR_API
+End
+
+# Confirmed! checkSession -> complete_login_session
+%url_len = Call 28(0, S_PATH_CHECKSESS.off, S_PATH_CHECKSESS.len)
+%url_span = Call 18(0, %url_len)
+$f35_cs = Call zcah::request_raw(1, %url_span, 0, 0)
+$f35_cse = CmpLt $f35_cs 0
+If $f35_cse
+  Return $f35_cs
+End
+$f35_fn = Call 32(%out_off, 1)
+$f35_fne = CmpLt $f35_fn 0
+If $f35_fne
+  Return $f35_fn
+End
+RegionStore i64x1 23 ST_QR_STATE QR_CONFIRMED
+End QR_CONFIRMED
+
+# ============================================================================
+# EXPORT func 36: zcaa::qr_abort() -> 0
+# ============================================================================
+Func zcaa::qr_abort
+local %i = 0
+$f36_sl = RegionLen 23
+$f36_ss = CmpLt $f36_sl ZCAA_STATE_WORDS
+If $f36_ss
+  RegionNew i64x1 23 ZCAA_STATE_WORDS
+End
+RegionStore i64x1 23 ST_ABORTED 1
+RegionStore i64x1 23 ST_QR_STATE QR_ABORTED
+RegionStore i64x1 23 ST_CODE_LEN 0
+RegionStore i64x1 23 ST_TOKEN_LEN 0
+$f36_bl = RegionLen 22
+$f36_bs = CmpLt $f36_bl ZCAA_BUF_MAX
+$f36_ok = MaskNot $f36_bs
+If $f36_ok
+  %i = 0
+  Block
+    Loop
+      $f36_lt = CmpLt %i 512
+      $f36_dn = MaskNot $f36_lt
+      BrIf $f36_dn 1
+      $f36_p = Add OFF_CODE %i
+      $f36_z0 = Cast u8x1 0
+      RegionStore u8x1 22 $f36_p $f36_z0
+      %i = Add %i 1
+      Br 0
+    End
+  End
+End
+End 0
+
+# ============================================================================
+# EXPORT func 37: zcaa::login_cookie(out_json_off) -> out_json_len | <0
+# ============================================================================
+Func zcaa::login_cookie
+local %out_off = 0
+$f37_b1 = CmpLt %out_off 0
+$f37_b2 = CmpGt %out_off OFF_VER
+$f37_bo = MaskOr $f37_b1 $f37_b2
+If $f37_bo
+  Return ZCA_ERR_INVALID_ARG
+End
+_ = Call zcaa::init()
+$f37_cc = RegionLoad i64x1 18 IDX_COOKIE_COUNT
+$f37_cp = CmpGt $f37_cc 0
+$f37_nc = MaskNot $f37_cp
+If $f37_nc
+  Return ZCA_ERR_AUTH
+End
+$f37_dr = Call 30(1)
+$f37_de = CmpLt $f37_dr 0
+If $f37_de
+  Return $f37_dr
+End
+$f37_rc = Call 32(%out_off, 0)
+End $f37_rc
+
+output $fn_init

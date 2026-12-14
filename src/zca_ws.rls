@@ -1,0 +1,3063 @@
+# zca-rl M2: Real-Time Non-Blocking WSS Listener (100% Pure Rul v1.2)
+# Implements zcaws::init, zcaws::connect, zcaws::get_fd, zcaws::poll_step,
+# zcaws::request_old_messages, zcaws::request_old_reactions, zcaws::disconnect
+# matching docs/MODULE_ABI.md, zca-js v2.2.0, and zca-rs v0.1.0.
+cap NET|CLOCK|FFI|DIVERGE
+default fg=1 pol=simd
+
+# ---- Error codes (docs/MODULE_ABI.md) ----
+const ZCA_ERR_INVALID_ARG = -1
+const ZCA_ERR_BUFFER_TOO_SMALL = -2
+const ZCA_ERR_CRYPTO = -3
+const ZCA_ERR_JSON = -5
+const ZCA_ERR_NET = -6
+const ZCA_ERR_TLS = -7
+const ZCA_ERR_HTTP = -8
+const ZCA_ERR_AUTH = -10
+const ZCA_ERR_WS_CLOSED = -14
+
+# ---- Region sizes & layout ----
+const ZCAWS_EV_MAX = 16777216
+const ZCAWS_STATE_WORDS = 128
+const CTX_SCRATCH = 393216
+const MASK_32 = 0xffffffff
+const MASK_16 = 0xffff
+const MASK_8 = 0xff
+
+# zcaws.ev[0..12582912) caller output area; [12582912..16777216) internal scratch
+const W_CALLER_LIMIT = 12582912
+const W_OFF_URL = 12582912
+const W_OFF_HOST = 12591104
+const W_OFF_PORT = 12591616
+const W_OFF_PATH = 12591648
+const W_OFF_HINTS = 12599840
+const W_OFF_SOCKADDR = 12599904
+const W_OFF_OPTVAL = 12600032
+const W_OFF_NONCE = 12600064
+const W_OFF_COOKIE = 12600128
+const W_OFF_UA = 12632896
+const W_OFF_IO_BUF = 12634944
+const W_IO_CHUNK = 65536
+const W_OFF_EV_STAGE = 12700480
+const W_OFF_DIG = 16777100
+
+# zcaws.state word indices (ABI [0..7], internal [8..35])
+const WS_ST_CONNECTED = 0
+const WS_ST_SOCK_FD = 1
+const WS_ST_TLS_SLOT = 2
+const WS_ST_PING_MS = 3
+const WS_ST_CLOSE_CODE = 4
+const WS_ST_RETRY_CNT = 5
+const WS_ST_CMD = 6
+const WS_ST_SUB_CMD = 7
+const WS_ST_TLS_CTX = 8
+const WS_ST_IS_TLS = 9
+const WS_ST_LAST_PING = 10
+const WS_ST_RX_LEN = 11
+const WS_ST_REQ_SEQ = 12
+const WS_ST_HAS_KEY = 13
+const WS_ST_HOST_LEN = 14
+const WS_ST_PORT_LEN = 15
+const WS_ST_PATH_LEN = 16
+const WS_ST_RNG = 17
+const WS_ST_CLOSED_LEN = 18
+const WS_ST_AI_RES = 24
+const WS_ST_AI_W0 = 25
+const WS_ST_AI_W1 = 26
+const WS_ST_AI_W2 = 27
+const WS_ST_AI_W3 = 28
+const WS_ST_POLLFD = 32
+const WS_ST_ERRNO = 33
+
+# zcactx field IDs & idx offsets
+const FLD_UA = 2
+const FLD_WS_KEY = 7
+const IDX_ZPW_VER = 0
+const IDX_ZPW_TYPE = 1
+const IDX_TLS_LOOPBACK = 6
+
+# POSIX / Linux x86_64 constants
+const SOCK_STREAM = 1
+const IPPROTO_TCP = 6
+const TCP_NODELAY = 1
+const F_GETFL = 3
+const F_SETFL = 4
+const O_NONBLOCK = 2048
+const POLLIN = 1
+const POLLOUT = 4
+const POLLERR = 8
+const POLLHUP = 16
+const POLLNVAL = 32
+const EINTR = 4
+const EAGAIN = 11
+
+# WebSocket RFC 6455 constants
+const WS_HDR_BIN_MASK = 0x182
+const WS_HDR_CLOSE_MASK = 0x188
+const WS_HDR_PONG_MASK = 0x18a
+const WS_OP_CONT = 0
+const WS_OP_TEXT = 1
+const WS_OP_BIN = 2
+const WS_OP_CLOSE = 8
+const WS_OP_PING = 9
+const WS_OP_PONG = 10
+
+# json_tape node kinds
+const JKIND_NUMBER = 4
+const JKIND_STRING = 5
+const JKIND_ARRAY = 6
+const JKIND_OBJECT = 7
+
+# ---- Region Imports & Exports ----
+import region base64.in 0
+import region base64.out 1
+import region json.src 2
+import region json.tape 3
+import region json.stack 4
+import region json.out 5
+import region tls.slots 6
+import region tls.cipher 7
+import region tls.plain 8
+import region tls.str 9
+import region httpc.tx 10
+import region httpc.rx 11
+import region httpc.body 12
+import region httpc.scratch 13
+import region httpc.meta 14
+import region ws.rx 15
+import region ws.tx 16
+import region ws.payload 17
+import region ws.meta 18
+import region zcac.in 19
+import region zcac.out 20
+import region zcac.key 21
+import region zcac.meta 22
+import region zcactx.buf 23
+import region zcactx.idx 24
+export region zcaws.ev 25
+export region zcaws.state 26
+
+# ---- Function Imports ----
+import func base64::init 0
+import func base64::encode 1
+import func json::init 2
+import func json::parse 3
+import func json::node_kind 4
+import func json::node_off 5
+import func json::node_len 6
+import func json::obj_find_key 7
+import func json::arr_get 8
+import func json::read_i64 9
+import func json::unescape_str 10
+import func tls::init 11
+import func tls::ctx_client_new 12
+import func tls::ctx_free 13
+import func tls::session_new 14
+import func tls::feed_ciphertext 15
+import func tls::drain_ciphertext 16
+import func tls::handshake_step 17
+import func tls::write_plain 18
+import func tls::read_plain 19
+import func tls::shutdown 20
+import func tls::session_free 21
+import func httpc::init 22
+import func httpc::span 23
+import func httpc::req_ws_upgrade 24
+import func httpc::resp_reset 25
+import func httpc::resp_parse 26
+import func httpc::resp_status 27
+import func ws::init 28
+import func ws::encode_frame 29
+import func ws::decode_frame 30
+import func ws::frame_fin 31
+import func ws::frame_opcode 32
+import func ws::frame_payload_len 33
+import func ws::frame_close_code 34
+import func zcac::zero_keys 35
+import func zcac::decrypt_ws_data 36
+import func zcactx::set_field 37
+import func zcactx::get_field 38
+import func zcactx::cookie_build_header 39
+import func zcactx::ws_next_url 40
+
+# ---- Function Exports ----
+export func zcaws::init 59
+export func zcaws::connect 60
+export func zcaws::get_fd 61
+export func zcaws::poll_step 62
+export func zcaws::request_old_messages 63
+export func zcaws::request_old_reactions 64
+export func zcaws::disconnect 65
+
+# ---- C ABI POSIX FFI Imports ----
+ffi 0 lib="libc.so.6" sym="getaddrinfo" params=ptr_nul,ptr_nul,ptr_ro,ptr_mut ret=i64
+ffi 1 lib="libc.so.6" sym="freeaddrinfo" params=i64 ret=void
+ffi 2 lib="libc.so.6" sym="socket" params=i64,i64,i64 ret=i64
+ffi 3 lib="libc.so.6" sym="setsockopt" params=i64,i64,i64,ptr_ro,i64 ret=i64
+ffi 4 lib="libc.so.6" sym="connect" params=i64,ptr_ro,i64 ret=i64
+ffi 5 lib="libc.so.6" sym="write" params=i64,ptr_ro,i64 ret=i64
+ffi 6 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64
+ffi 7 lib="libc.so.6" sym="close" params=i64 ret=i64
+ffi 8 lib="libc.so.6" sym="memcpy" params=ptr_mut,i64,i64 ret=i64
+ffi 9 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64
+ffi 10 lib="libc.so.6" sym="fcntl" params=i64,i64,i64 ret=i64
+ffi 11 lib="libc.so.6" sym="__errno_location" params=none ret=i64
+
+# ---- Region Declarations ----
+proof auto rule=region_decl target=0 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=2 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=10 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=11 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=12 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=13 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=14 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=15 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=16 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=17 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=18 lo=0 hi=16 witness=i64:plain
+proof auto rule=region_decl target=19 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=20 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=21 lo=0 hi=512 witness=u8:plain
+proof auto rule=region_decl target=22 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=23 lo=0 hi=524288 witness=u8:plain
+proof auto rule=region_decl target=24 lo=0 hi=2048 witness=i64:plain
+proof auto rule=region_decl target=25 lo=0 hi=ZCAWS_EV_MAX witness=u8:plain
+proof auto rule=region_decl target=26 lo=0 hi=ZCAWS_STATE_WORDS witness=i64:plain
+
+# ---- Imported Function Signatures ----
+proof auto rule=func_sig target=base64::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=base64::encode lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=json::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=json::parse lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_kind lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_off lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::node_len lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::obj_find_key lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=json::arr_get lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=json::read_i64 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=json::unescape_str lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=tls::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=tls::ctx_client_new lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=tls::ctx_free lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=tls::session_new lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=tls::feed_ciphertext lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=tls::drain_ciphertext lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=tls::handshake_step lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=tls::write_plain lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=tls::read_plain lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=tls::shutdown lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=tls::session_free lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=httpc::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=httpc::span lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=httpc::req_ws_upgrade lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=httpc::resp_reset lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=httpc::resp_parse lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=httpc::resp_status lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=ws::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=ws::encode_frame lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=ws::decode_frame lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=ws::frame_fin lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=ws::frame_opcode lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=ws::frame_payload_len lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=ws::frame_close_code lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcac::zero_keys lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcac::decrypt_ws_data lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::set_field lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::get_field lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::cookie_build_header lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::ws_next_url lo=1 hi=i64 witness=i64
+
+# ---- Internal Function Signatures (41..58) ----
+proof auto rule=func_sig target=41 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=42 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=43 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=44 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=45 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=46 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=47 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=48 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=49 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=50 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=51 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=52 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=53 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=54 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=55 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=56 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof auto rule=func_sig target=57 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=58 lo=2 hi=i64,i64 witness=i64
+
+# ---- Exported Function Signatures ----
+proof auto rule=func_sig target=zcaws::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::connect lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::get_fd lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
+
+# ---- Imported Function Region Effects ----
+func_region_effect func=base64::init slots=0,1 pre=owned post=owned
+func_region_effect func=base64::encode slots=0,1 pre=owned post=owned
+func_region_effect func=json::init slots=2..=5 pre=owned post=owned
+func_region_effect func=json::parse slots=2..=4 pre=owned post=owned
+func_region_effect func=json::node_kind slots=3 pre=owned post=owned
+func_region_effect func=json::node_off slots=3 pre=owned post=owned
+func_region_effect func=json::node_len slots=3 pre=owned post=owned
+func_region_effect func=json::obj_find_key slots=2,3,5 pre=owned post=owned
+func_region_effect func=json::arr_get slots=3 pre=owned post=owned
+func_region_effect func=json::read_i64 slots=2,3 pre=owned post=owned
+func_region_effect func=json::unescape_str slots=2,3,5 pre=owned post=owned
+func_region_effect func=tls::init slots=6..=9 pre=owned post=owned
+func_region_effect func=tls::ctx_client_new slots=6 pre=owned post=owned
+func_region_effect func=tls::ctx_free slots=6 pre=owned post=owned
+func_region_effect func=tls::session_new slots=6,9 pre=owned post=owned
+func_region_effect func=tls::feed_ciphertext slots=6,7 pre=owned post=owned
+func_region_effect func=tls::drain_ciphertext slots=6,7 pre=owned post=owned
+func_region_effect func=tls::handshake_step slots=6 pre=owned post=owned
+func_region_effect func=tls::write_plain slots=6,8 pre=owned post=owned
+func_region_effect func=tls::read_plain slots=6,8 pre=owned post=owned
+func_region_effect func=tls::shutdown slots=6 pre=owned post=owned
+func_region_effect func=tls::session_free slots=6 pre=owned post=owned
+func_region_effect func=httpc::init slots=10..=14 pre=owned post=owned
+func_region_effect func=httpc::span slots=none pre=owned post=owned
+func_region_effect func=httpc::req_ws_upgrade slots=10,13,14 pre=owned post=owned
+func_region_effect func=httpc::resp_reset slots=14 pre=owned post=owned
+func_region_effect func=httpc::resp_parse slots=11,12,14 pre=owned post=owned
+func_region_effect func=httpc::resp_status slots=14 pre=owned post=owned
+func_region_effect func=ws::init slots=15..=18 pre=owned post=owned
+func_region_effect func=ws::encode_frame slots=16..=18 pre=owned post=owned
+func_region_effect func=ws::decode_frame slots=15,17,18 pre=owned post=owned
+func_region_effect func=ws::frame_fin slots=18 pre=owned post=owned
+func_region_effect func=ws::frame_opcode slots=18 pre=owned post=owned
+func_region_effect func=ws::frame_payload_len slots=18 pre=owned post=owned
+func_region_effect func=ws::frame_close_code slots=18 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=21 pre=owned post=owned
+func_region_effect func=zcac::decrypt_ws_data slots=19..=22 pre=owned post=owned
+func_region_effect func=zcactx::set_field slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::get_field slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::cookie_build_header slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::ws_next_url slots=23,24 pre=owned post=owned
+
+# ---- Internal Function Region Effects ----
+func_region_effect func=41 slots=none pre=owned post=owned
+func_region_effect func=42 slots=none pre=owned post=owned
+func_region_effect func=43 slots=26 pre=owned post=owned
+func_region_effect func=44 slots=26 pre=owned post=owned
+func_region_effect func=45 slots=26 pre=owned post=owned
+func_region_effect func=46 slots=25 pre=owned post=owned
+func_region_effect func=47 slots=25 pre=owned post=owned
+func_region_effect func=48 slots=25 pre=owned post=owned
+func_region_effect func=49 slots=2,3,5 pre=owned post=owned
+func_region_effect func=50 slots=6,7,26 pre=owned post=owned
+func_region_effect func=51 slots=6..=8,25,26 pre=owned post=owned
+func_region_effect func=52 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=53 slots=6..=8,25,26 pre=owned post=owned
+func_region_effect func=54 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=55 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=56 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=57 slots=24..=26 pre=owned post=owned
+func_region_effect func=58 slots=2..=5,6..=8,16..=26 pre=owned post=owned
+
+# ---- Exported Function Region Effects ----
+func_region_effect func=zcaws::init slots=0..=18,25,26 pre=owned post=owned
+func_region_effect func=zcaws::connect slots=0..=18,23..=26 pre=owned post=owned
+func_region_effect func=zcaws::get_fd slots=26 pre=owned post=owned
+func_region_effect func=zcaws::poll_step slots=2..=8,15..=26 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=zcaws::disconnect slots=6..=8,16..=18,25,26 pre=owned post=owned
+
+# ---- Read-Only Constant Data Segment ----
+data seg 0 {
+  S_WSS_PFX = "wss://"
+  S_WS_PFX = "ws://"
+  S_PORT_443 = "443"
+  S_PORT_80 = "80"
+  S_LOOP_127 = "127.0.0.1"
+  S_LOOP_LOCAL = "localhost"
+  S_LOOP_V6 = "::1"
+  S_Q_VER = "zpw_ver="
+  S_Q_TYPE = "&zpw_type="
+  S_Q_T = "&t="
+  S_CHAT_HOST = "chat.zalo.me"
+  S_SLASH = "/"
+  S_HDR_ORIGIN = "Origin: https://chat.zalo.me\r\n"
+  S_HDR_UA = "User-Agent: "
+  S_HDR_COOKIE = "Cookie: "
+  S_HDR_CACHE = "Cache-Control: no-cache\r\nPragma: no-cache\r\n\r\n"
+  S_CRLF = "\r\n"
+  S_PING_P1 = "{\"eventId\":"
+  S_PING_P2 = "}"
+  S_OLD_P1 = "{\"first\":true,\"lastId\":null,\"preIds\":[],\"req_id\":\""
+  S_OLD_REQ_PFX = "req_"
+  S_OLD_P2 = "\"}"
+  K_KEY = "key"
+  K_DATA = "data"
+  K_ENCRYPT = "encrypt"
+  K_MSGS = "msgs"
+  K_GROUP_MSGS = "groupMsgs"
+  K_CONTENT = "content"
+  K_DELETE_MSG = "deleteMsg"
+  K_CONTROLS = "controls"
+  K_ACT_TYPE = "act_type"
+  K_SEENS = "seens"
+  K_GROUP_SEENS = "groupSeens"
+  K_DELIVEREDS = "delivereds"
+  S_ACT_FR = "fr"
+  S_ACT_GROUP = "group"
+  S_ACT_FILE_DONE = "file_done"
+  S_EV_CIPHER = "{\"type\":\"cipher_key\",\"cmd\":1,\"sub_cmd\":1,\"ready\":true}"
+  S_EV_CLOSED_P1 = "{\"type\":\"closed\",\"code\":"
+  S_EV_CLOSED_R = ",\"reason\":\""
+  S_R_NORMAL = "normal"
+  S_R_ABNORMAL = "abnormal"
+  S_R_DUP = "duplicate"
+  S_R_KICK = "kick"
+  S_R_OTHER = "other"
+  S_EV_CLOSED_RT = "\",\"retryable\":"
+  S_EV_CLOSED_RO = ",\"rotate\":"
+  S_TRUE = "true"
+  S_FALSE = "false"
+  S_EV_TYPE_P1 = "{\"type\":\""
+  S_T_MSG = "message"
+  S_T_GMSG = "group_message"
+  S_T_UNDO = "undo"
+  S_T_OLD_MSG = "old_messages"
+  S_T_REACT = "reaction"
+  S_T_OLD_REACT = "old_reactions"
+  S_T_SEEN = "seen"
+  S_T_DELIV = "delivered"
+  S_T_TYPING = "typing"
+  S_T_FRIEND = "friend"
+  S_T_GROUP = "group_event"
+  S_T_UPLOAD = "upload_attachment"
+  S_T_CTRL = "control"
+  S_T_RAW = "raw"
+  S_EV_CMD = "\",\"cmd\":"
+  S_EV_SUB = ",\"sub_cmd\":"
+  S_EV_DATA = ",\"data\":"
+  S_EV_END = "}"
+}
+
+# ============================================================================
+# func 41: sext32(v) -> sign-extended 32-bit int
+# ============================================================================
+Func 41
+local %v = 0
+$f41_s = Shl %v 32
+$f41_r = ShrS $f41_s 32
+End $f41_r
+
+# ============================================================================
+# func 42: pack_span(off, len) -> ((off & 0xFFFFFFFF) << 32) | (len & 0xFFFFFFFF)
+# ============================================================================
+Func 42
+local %off = 0
+local %len = 1
+$f42_a = BitAnd %off MASK_32
+$f42_hi = Shl $f42_a 32
+$f42_lo = BitAnd %len MASK_32
+$f42_r = BitOr $f42_hi $f42_lo
+End $f42_r
+
+# ============================================================================
+# func 43: get_errno() -> i64
+# ============================================================================
+Func 43
+RegionStore i64x1 26 WS_ST_ERRNO 0
+$f43_p = FfiCall 11 none none none
+$f43_ok = CmpGt $f43_p 0
+If $f43_ok
+  $f43_dst = FfiBuf 26 ptr_mut WS_ST_ERRNO 1
+  _ = FfiCall 8 $f43_dst $f43_p 4
+End
+$f43_w = RegionLoad i64x1 26 WS_ST_ERRNO
+$f43_e = BitAnd $f43_w MASK_32
+End $f43_e
+
+# ============================================================================
+# func 44: poll_fd(fd, events, timeout_ms) -> revents (>=0) or <0 error
+# ============================================================================
+Func 44
+local %fd = 0
+local %ev = 1
+local %tms = 2
+$f44_f = BitAnd %fd MASK_32
+$f44_e = BitAnd %ev MASK_16
+$f44_es = Shl $f44_e 32
+$f44_w = BitOr $f44_f $f44_es
+RegionStore i64x1 26 WS_ST_POLLFD $f44_w
+$f44_pb = FfiBuf 26 ptr_mut WS_ST_POLLFD 1
+$f44_rc0 = FfiCall 9 $f44_pb 1 %tms
+$f44_rc = Call 41($f44_rc0)
+$f44_neg = CmpLt $f44_rc 0
+If $f44_neg
+  $f44_er = Call 43()
+  $f44_ei = CmpEq $f44_er EINTR
+  If $f44_ei
+    Return 0
+  End
+  Return -1
+End
+$f44_z = CmpEq $f44_rc 0
+If $f44_z
+  Return 0
+End
+$f44_rw = RegionLoad i64x1 26 WS_ST_POLLFD
+$f44_sh = ShrU $f44_rw 48
+$f44_rv = BitAnd $f44_sh MASK_16
+End $f44_rv
+
+# ============================================================================
+# func 45: next_mask_key() -> non-zero u32 mask key
+# ============================================================================
+Func 45
+local %s = 0
+%s = RegionLoad i64x1 26 WS_ST_RNG
+$f45_z = CmpEq %s 0
+If $f45_z
+  $f45_ns = SysClockGettime 1
+  %s = BitXor $f45_ns 0x9e3779b97f4a7c15
+End
+$f45_a = Shl %s 13
+%s = BitXor %s $f45_a
+$f45_b = ShrU %s 7
+%s = BitXor %s $f45_b
+$f45_c = Shl %s 17
+%s = BitXor %s $f45_c
+RegionStore i64x1 26 WS_ST_RNG %s
+$f45_k = BitAnd %s MASK_32
+$f45_kz = CmpEq $f45_k 0
+If $f45_kz
+  Return 0xa5a55a5a
+End
+End $f45_k
+
+# ============================================================================
+# func 46: copy_seg_to_ev(seg_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 46
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f46_lt = CmpLt %i %len
+    $f46_dn = MaskNot $f46_lt
+    BrIf $f46_dn 1
+    $f46_sp = Add %soff %i
+    $f46_b = ConstDataLoad u8x1 0 $f46_sp
+    $f46_dp = Add %doff %i
+    RegionStore u8x1 25 $f46_dp $f46_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f46_e = Add %doff %len
+End $f46_e
+
+# ============================================================================
+# func 47: copy_ev_to_ev(src_off, len, dst_off) -> dst_off + len
+# ============================================================================
+Func 47
+local %soff = 0
+local %len = 1
+local %doff = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f47_lt = CmpLt %i %len
+    $f47_dn = MaskNot $f47_lt
+    BrIf $f47_dn 1
+    $f47_sp = Add %soff %i
+    $f47_b = RegionLoad u8x1 25 $f47_sp
+    $f47_dp = Add %doff %i
+    RegionStore u8x1 25 $f47_dp $f47_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f47_e = Add %doff %len
+End $f47_e
+
+# ============================================================================
+# func 48: write_u64_ev(val, dst_off) -> new_dst_off
+# ============================================================================
+Func 48
+local %val = 0
+local %pos = 1
+local %cnt = 2
+local %tmp = 3
+local %k = 4
+$f48_z = CmpEq %val 0
+If $f48_z
+  $f48_z0 = Cast u8x1 48
+  RegionStore u8x1 25 %pos $f48_z0
+  $f48_n1 = Add %pos 1
+  Return $f48_n1
+End
+$f48_lt0 = CmpLt %val 0
+If $f48_lt0
+  $f48_mn = Cast u8x1 45
+  RegionStore u8x1 25 %pos $f48_mn
+  %pos = Add %pos 1
+  %val = Sub 0 %val
+End
+%cnt = 0
+%tmp = %val
+Block
+  Loop
+    $f48_gt = CmpGt %tmp 0
+    $f48_dn = MaskNot $f48_gt
+    BrIf $f48_dn 1
+    $f48_rm = Rem %tmp 10
+    $f48_dg = Add $f48_rm 48
+    $f48_du = Cast u8x1 $f48_dg
+    $f48_tp = Add W_OFF_DIG %cnt
+    RegionStore u8x1 25 $f48_tp $f48_du
+    %cnt = Add %cnt 1
+    %tmp = Div %tmp 10
+    Br 0
+  End
+End
+%k = 0
+Block
+  Loop
+    $f48_lt = CmpLt %k %cnt
+    $f48_d2 = MaskNot $f48_lt
+    BrIf $f48_d2 1
+    $f48_r1 = Sub %cnt 1
+    $f48_rv = Sub $f48_r1 %k
+    $f48_t2 = Add W_OFF_DIG $f48_rv
+    $f48_d = RegionLoad u8x1 25 $f48_t2
+    RegionStore u8x1 25 %pos $f48_d
+    %pos = Add %pos 1
+    %k = Add %k 1
+    Br 0
+  End
+End
+End %pos
+
+# ============================================================================
+# func 49: find_key_const(obj_idx, seg_off, seg_len) -> val_idx or -1
+# ============================================================================
+Func 49
+local %obj = 0
+local %soff = 1
+local %slen = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f49_lt = CmpLt %i %slen
+    $f49_dn = MaskNot $f49_lt
+    BrIf $f49_dn 1
+    $f49_sp = Add %soff %i
+    $f49_b = ConstDataLoad u8x1 0 $f49_sp
+    RegionStore u8x1 5 %i $f49_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f49_r = Call json::obj_find_key(%obj, 0, %slen)
+End $f49_r
+
+# ============================================================================
+# func 50: tls_drain_all(fd, sess_id) -> 0 or <0
+# Drains all pending TLS ciphertext from wbio and writes it to fd.
+# ============================================================================
+Func 50
+local %fd = 0
+local %sess = 1
+local %n = 2
+local %sent = 3
+local %rem = 4
+local %w = 5
+Block
+  Loop
+    %n = Call tls::drain_ciphertext(%sess, 0, 65536)
+    $f50_ne = CmpLt %n 0
+    If $f50_ne
+      Return ZCA_ERR_TLS
+    End
+    $f50_z = CmpEq %n 0
+    If $f50_z
+      Br 2
+    End
+    %sent = 0
+    Block
+      Loop
+        $f50_lt = CmpLt %sent %n
+        $f50_dn = MaskNot $f50_lt
+        BrIf $f50_dn 1
+        %rem = Sub %n %sent
+        RegionLease u8x1 7
+        $f50_buf = FfiBuf 7 ptr_ro %sent %rem
+        %w = FfiCall 5 %fd $f50_buf %rem
+        RegionEndLease u8x1 7
+        $f50_wp = CmpGt %w 0
+        If $f50_wp
+          %sent = Add %sent %w
+          Br 1
+        End
+        $f50_err = Call 43()
+        $f50_ea = CmpEq $f50_err EAGAIN
+        $f50_ei = CmpEq $f50_err EINTR
+        $f50_rt = MaskOr $f50_ea $f50_ei
+        If $f50_rt
+          $f50_pr = Call 44(%fd, POLLOUT, 5000)
+          $f50_po = CmpGt $f50_pr 0
+          If $f50_po
+            Br 2
+          End
+        End
+        Return ZCA_ERR_NET
+      End
+    End
+    Br 0
+  End
+End
+End 0
+
+# ============================================================================
+# func 51: transport_send_ev(off, len) -> 0 or <0
+# Sends zcaws.ev[off..+len) over TLS or plain TCP socket.
+# ============================================================================
+Func 51
+local %off = 0
+local %len = 1
+local %fd = 2
+local %is_tls = 3
+local %sess = 4
+local %sent = 5
+local %rem = 6
+local %chunk = 7
+local %i = 8
+local %w = 9
+%fd = RegionLoad i64x1 26 WS_ST_SOCK_FD
+$f51_bad = CmpLt %fd 0
+If $f51_bad
+  Return ZCA_ERR_WS_CLOSED
+End
+%is_tls = RegionLoad i64x1 26 WS_ST_IS_TLS
+%sess = RegionLoad i64x1 26 WS_ST_TLS_SLOT
+%sent = 0
+$f51_tl = CmpEq %is_tls 1
+If $f51_tl
+  Block
+    Loop
+      $f51_lt = CmpLt %sent %len
+      $f51_dn = MaskNot $f51_lt
+      BrIf $f51_dn 1
+      %rem = Sub %len %sent
+      %chunk = %rem
+      $f51_big = CmpGt %chunk 16384
+      If $f51_big
+        %chunk = 16384
+      End
+      %i = 0
+      Block
+        Loop
+          $f51_cl = CmpLt %i %chunk
+          $f51_cd = MaskNot $f51_cl
+          BrIf $f51_cd 1
+          $f51_sp = Add %off %sent
+          $f51_sp2 = Add $f51_sp %i
+          $f51_b = RegionLoad u8x1 25 $f51_sp2
+          RegionStore u8x1 8 %i $f51_b
+          %i = Add %i 1
+          Br 0
+        End
+      End
+      %w = Call tls::write_plain(%sess, 0, %chunk)
+      $f51_dr = Call 50(%fd, %sess)
+      $f51_de = CmpLt $f51_dr 0
+      If $f51_de
+        Return $f51_dr
+      End
+      $f51_we = CmpLt %w 0
+      If $f51_we
+        Return ZCA_ERR_TLS
+      End
+      $f51_wp = CmpGt %w 0
+      If $f51_wp
+        %sent = Add %sent %w
+      End
+      Br 0
+    End
+  End
+  Return 0
+End
+# Plain TCP loopback path
+Block
+  Loop
+    $f51_pl = CmpLt %sent %len
+    $f51_pd = MaskNot $f51_pl
+    BrIf $f51_pd 1
+    %rem = Sub %len %sent
+    $f51_pp = Add %off %sent
+    RegionLease u8x1 25
+    $f51_pb = FfiBuf 25 ptr_ro $f51_pp %rem
+    %w = FfiCall 5 %fd $f51_pb %rem
+    RegionEndLease u8x1 25
+    $f51_pwp = CmpGt %w 0
+    If $f51_pwp
+      %sent = Add %sent %w
+      Br 1
+    End
+    $f51_er = Call 43()
+    $f51_ea = CmpEq $f51_er EAGAIN
+    $f51_ei = CmpEq $f51_er EINTR
+    $f51_rt = MaskOr $f51_ea $f51_ei
+    If $f51_rt
+      $f51_pr = Call 44(%fd, POLLOUT, 5000)
+      $f51_po = CmpGt $f51_pr 0
+      If $f51_po
+        Br 2
+      End
+    End
+    Return ZCA_ERR_NET
+  End
+End
+End 0
+
+# ============================================================================
+# func 52: transport_send_ws_frame(hdr_flags, payload_off, payload_len) -> 0 | <0
+# Encodes ws.payload[payload_off..+payload_len) into ws.tx, then transmits.
+# ============================================================================
+Func 52
+local %hdr = 0
+local %poff = 1
+local %plen = 2
+local %mkey = 3
+local %wlen = 4
+local %sent = 5
+local %rem = 6
+local %chunk = 7
+local %i = 8
+%mkey = Call 45()
+%wlen = Call ws::encode_frame(%hdr, %poff, %plen, %mkey)
+$f52_e = CmpLt %wlen 1
+If $f52_e
+  Return ZCA_ERR_INVALID_ARG
+End
+%sent = 0
+Block
+  Loop
+    $f52_lt = CmpLt %sent %wlen
+    $f52_dn = MaskNot $f52_lt
+    BrIf $f52_dn 1
+    %rem = Sub %wlen %sent
+    %chunk = %rem
+    $f52_bg = CmpGt %chunk W_IO_CHUNK
+    If $f52_bg
+      %chunk = W_IO_CHUNK
+    End
+    %i = 0
+    Block
+      Loop
+        $f52_cl = CmpLt %i %chunk
+        $f52_cd = MaskNot $f52_cl
+        BrIf $f52_cd 1
+        $f52_sp = Add %sent %i
+        $f52_b = RegionLoad u8x1 16 $f52_sp
+        $f52_dp = Add W_OFF_IO_BUF %i
+        RegionStore u8x1 25 $f52_dp $f52_b
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f52_sr = Call 51(W_OFF_IO_BUF, %chunk)
+    $f52_se = CmpLt $f52_sr 0
+    If $f52_se
+      Return $f52_sr
+    End
+    %sent = Add %sent %chunk
+    Br 0
+  End
+End
+End 0
+
+# ============================================================================
+# func 53: transport_recv_to_ev(max_len, timeout_ms) -> >0 bytes, 0=idle, -1=EOF, -2=err
+# Reads decrypted (or plain) wire bytes into zcaws.ev[W_OFF_IO_BUF..].
+# ============================================================================
+Func 53
+local %mlen = 0
+local %tms = 1
+local %fd = 2
+local %is_tls = 3
+local %sess = 4
+local %n = 5
+local %rn = 6
+local %i = 7
+local %rev = 8
+$f53_bg = CmpGt %mlen W_IO_CHUNK
+If $f53_bg
+  %mlen = W_IO_CHUNK
+End
+%fd = RegionLoad i64x1 26 WS_ST_SOCK_FD
+$f53_bf = CmpLt %fd 0
+If $f53_bf
+  Return -1
+End
+%is_tls = RegionLoad i64x1 26 WS_ST_IS_TLS
+%sess = RegionLoad i64x1 26 WS_ST_TLS_SLOT
+$f53_tl = CmpEq %is_tls 1
+If $f53_tl
+  # First drain any already-buffered TLS plaintext before polling socket
+  %n = Call tls::read_plain(%sess, 0, %mlen)
+  $f53_p1 = CmpGt %n 0
+  If $f53_p1
+    %i = 0
+    Block
+      Loop
+        $f53_l1 = CmpLt %i %n
+        $f53_d1 = MaskNot $f53_l1
+        BrIf $f53_d1 1
+        $f53_b1 = RegionLoad u8x1 8 %i
+        $f53_p1d = Add W_OFF_IO_BUF %i
+        RegionStore u8x1 25 $f53_p1d $f53_b1
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    Return %n
+  End
+  $f53_eof1 = CmpEq %n -1
+  If $f53_eof1
+    Return -1
+  End
+  $f53_er1 = CmpLt %n -1
+  If $f53_er1
+    Return -2
+  End
+  # Poll socket for ciphertext
+  %rev = Call 44(%fd, POLLIN, %tms)
+  $f53_pe = CmpLt %rev 0
+  If $f53_pe
+    Return -2
+  End
+  $f53_pz = CmpEq %rev 0
+  If $f53_pz
+    Return 0
+  End
+  $f53_cb = FfiBuf 7 ptr_mut 0 16384
+  %rn = FfiCall 6 %fd $f53_cb 16384
+  $f53_rz = CmpEq %rn 0
+  If $f53_rz
+    Return -1
+  End
+  $f53_rn = CmpLt %rn 0
+  If $f53_rn
+    $f53_er = Call 43()
+    $f53_ea = CmpEq $f53_er EAGAIN
+    $f53_ei = CmpEq $f53_er EINTR
+    $f53_ok = MaskOr $f53_ea $f53_ei
+    If $f53_ok
+      Return 0
+    End
+    Return -2
+  End
+  $f53_fd = Call tls::feed_ciphertext(%sess, 0, %rn)
+  $f53_fe = CmpLt $f53_fd 0
+  If $f53_fe
+    Return -2
+  End
+  %n = Call tls::read_plain(%sess, 0, %mlen)
+  _ = Call 50(%fd, %sess)
+  $f53_p2 = CmpGt %n 0
+  If $f53_p2
+    %i = 0
+    Block
+      Loop
+        $f53_l2 = CmpLt %i %n
+        $f53_d2 = MaskNot $f53_l2
+        BrIf $f53_d2 1
+        $f53_b2 = RegionLoad u8x1 8 %i
+        $f53_p2d = Add W_OFF_IO_BUF %i
+        RegionStore u8x1 25 $f53_p2d $f53_b2
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    Return %n
+  End
+  $f53_eof2 = CmpEq %n -1
+  If $f53_eof2
+    Return -1
+  End
+  $f53_er2 = CmpLt %n -1
+  If $f53_er2
+    Return -2
+  End
+  Return 0
+End
+# Plain TCP loopback path
+%rev = Call 44(%fd, POLLIN, %tms)
+$f53_ppe = CmpLt %rev 0
+If $f53_ppe
+  Return -2
+End
+$f53_ppz = CmpEq %rev 0
+If $f53_ppz
+  Return 0
+End
+$f53_pb = FfiBuf 25 ptr_mut W_OFF_IO_BUF %mlen
+%rn = FfiCall 6 %fd $f53_pb %mlen
+$f53_prz = CmpEq %rn 0
+If $f53_prz
+  Return -1
+End
+$f53_prn = CmpLt %rn 0
+If $f53_prn
+  $f53_per = Call 43()
+  $f53_pea = CmpEq $f53_per EAGAIN
+  $f53_pei = CmpEq $f53_per EINTR
+  $f53_pok = MaskOr $f53_pea $f53_pei
+  If $f53_pok
+    Return 0
+  End
+  Return -2
+End
+End %rn
+
+# ============================================================================
+# func 54: close_conn_internal(close_code, send_close_frame) -> 0
+# ============================================================================
+Func 54
+local %code = 0
+local %send_cf = 1
+local %fd = 2
+local %sess = 3
+local %is_tls = 4
+%fd = RegionLoad i64x1 26 WS_ST_SOCK_FD
+%sess = RegionLoad i64x1 26 WS_ST_TLS_SLOT
+%is_tls = RegionLoad i64x1 26 WS_ST_IS_TLS
+$f54_hf = CmpGt %fd -1
+If $f54_hf
+  $f54_sc = CmpEq %send_cf 1
+  If $f54_sc
+    $f54_hi = ShrU %code 8
+    $f54_hb = BitAnd $f54_hi MASK_8
+    $f54_lb = BitAnd %code MASK_8
+    $f54_hu = Cast u8x1 $f54_hb
+    $f54_lu = Cast u8x1 $f54_lb
+    RegionStore u8x1 17 0 $f54_hu
+    RegionStore u8x1 17 1 $f54_lu
+    _ = Call 52(WS_HDR_CLOSE_MASK, 0, 2)
+  End
+  $f54_t1 = CmpEq %is_tls 1
+  $f54_t2 = CmpGt %sess -1
+  $f54_ht = MaskAnd $f54_t1 $f54_t2
+  If $f54_ht
+    _ = Call tls::shutdown(%sess)
+    _ = Call 50(%fd, %sess)
+    _ = Call tls::session_free(%sess)
+  End
+  _ = FfiCall 7 %fd none none
+End
+RegionStore i64x1 26 WS_ST_CONNECTED 0
+RegionStore i64x1 26 WS_ST_SOCK_FD -1
+RegionStore i64x1 26 WS_ST_TLS_SLOT -1
+RegionStore i64x1 26 WS_ST_CLOSE_CODE %code
+RegionStore i64x1 26 WS_ST_RX_LEN 0
+RegionStore i64x1 26 WS_ST_HAS_KEY 0
+End 0
+
+# ============================================================================
+# func 55: emit_closed_event(close_code, out_off) -> ZCA_ERR_WS_CLOSED (-14)
+# Closes connection, updates retry_count, writes {"type":"closed",...} at out_off.
+# ============================================================================
+Func 55
+local %code = 0
+local %out_off = 1
+local %pos = 2
+local %retry = 3
+local %rotate = 4
+local %jlen = 5
+_ = Call 54(%code, 0)
+%retry = 0
+%rotate = 0
+%pos = Call 46(S_EV_CLOSED_P1.off, S_EV_CLOSED_P1.len, W_OFF_EV_STAGE)
+%pos = Call 48(%code, %pos)
+%pos = Call 46(S_EV_CLOSED_R.off, S_EV_CLOSED_R.len, %pos)
+$f55_1000 = CmpEq %code 1000
+If $f55_1000
+  %pos = Call 46(S_R_NORMAL.off, S_R_NORMAL.len, %pos)
+Else
+  $f55_1006 = CmpEq %code 1006
+  If $f55_1006
+    %pos = Call 46(S_R_ABNORMAL.off, S_R_ABNORMAL.len, %pos)
+    %retry = 1
+    $f55_rc1 = RegionLoad i64x1 26 WS_ST_RETRY_CNT
+    $f55_rc2 = Add $f55_rc1 1
+    RegionStore i64x1 26 WS_ST_RETRY_CNT $f55_rc2
+  Else
+    $f55_3000 = CmpEq %code 3000
+    If $f55_3000
+      %pos = Call 46(S_R_DUP.off, S_R_DUP.len, %pos)
+    Else
+      $f55_3003 = CmpEq %code 3003
+      If $f55_3003
+        %pos = Call 46(S_R_KICK.off, S_R_KICK.len, %pos)
+        %retry = 1
+        %rotate = 1
+        $f55_rc3 = RegionLoad i64x1 26 WS_ST_RETRY_CNT
+        $f55_rc4 = Add $f55_rc3 1
+        RegionStore i64x1 26 WS_ST_RETRY_CNT $f55_rc4
+      Else
+        %pos = Call 46(S_R_OTHER.off, S_R_OTHER.len, %pos)
+      End
+    End
+  End
+End
+%pos = Call 46(S_EV_CLOSED_RT.off, S_EV_CLOSED_RT.len, %pos)
+$f55_rt = CmpEq %retry 1
+If $f55_rt
+  %pos = Call 46(S_TRUE.off, S_TRUE.len, %pos)
+Else
+  %pos = Call 46(S_FALSE.off, S_FALSE.len, %pos)
+End
+%pos = Call 46(S_EV_CLOSED_RO.off, S_EV_CLOSED_RO.len, %pos)
+$f55_ro = CmpEq %rotate 1
+If $f55_ro
+  %pos = Call 46(S_TRUE.off, S_TRUE.len, %pos)
+Else
+  %pos = Call 46(S_FALSE.off, S_FALSE.len, %pos)
+End
+%pos = Call 46(S_EV_END.off, S_EV_END.len, %pos)
+%jlen = Sub %pos W_OFF_EV_STAGE
+$f55_o1 = CmpLt %out_off 0
+$f55_ec = Add %out_off %jlen
+$f55_o2 = CmpGt $f55_ec W_CALLER_LIMIT
+$f55_ob = MaskOr $f55_o1 $f55_o2
+$f55_ok = MaskNot $f55_ob
+If $f55_ok
+  _ = Call 47(W_OFF_EV_STAGE, %jlen, %out_off)
+  RegionStore i64x1 26 WS_ST_CLOSED_LEN %jlen
+End
+End ZCA_ERR_WS_CLOSED
+
+# ============================================================================
+# func 56: send_zalo_binary(cmd, sub_cmd, json_ev_off, json_len) -> 0 | <0
+# Encodes [1, cmd_lo, cmd_hi, sub_cmd, ...json] into ws.payload and sends.
+# ============================================================================
+Func 56
+local %cmd = 0
+local %sub = 1
+local %joff = 2
+local %jlen = 3
+local %i = 4
+$f56_tot = Add 4 %jlen
+$f56_pl = RegionLen 17
+$f56_sm = CmpLt $f56_pl $f56_tot
+If $f56_sm
+  $f56_dl = Sub $f56_tot $f56_pl
+  _ = RegionGrow 17 $f56_dl
+End
+$f56_v1 = Cast u8x1 1
+RegionStore u8x1 17 0 $f56_v1
+$f56_lo = BitAnd %cmd MASK_8
+$f56_lou = Cast u8x1 $f56_lo
+RegionStore u8x1 17 1 $f56_lou
+$f56_hs = ShrU %cmd 8
+$f56_hi = BitAnd $f56_hs MASK_8
+$f56_hiu = Cast u8x1 $f56_hi
+RegionStore u8x1 17 2 $f56_hiu
+$f56_sb = BitAnd %sub MASK_8
+$f56_sbu = Cast u8x1 $f56_sb
+RegionStore u8x1 17 3 $f56_sbu
+%i = 0
+Block
+  Loop
+    $f56_lt = CmpLt %i %jlen
+    $f56_dn = MaskNot $f56_lt
+    BrIf $f56_dn 1
+    $f56_sp = Add %joff %i
+    $f56_b = RegionLoad u8x1 25 $f56_sp
+    $f56_dp = Add 4 %i
+    RegionStore u8x1 17 $f56_dp $f56_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f56_rc = Call 52(WS_HDR_BIN_MASK, 0, $f56_tot)
+End $f56_rc
+
+# ============================================================================
+# func 57: parse_ws_url_and_query(url_len) -> 0 | <0
+# Parses zcaws.ev[W_OFF_URL..+url_len) into W_OFF_HOST (NUL), W_OFF_PORT (NUL),
+# and W_OFF_PATH + ?zpw_ver=<v>&zpw_type=<t>&t=<ms>. Enforces TLS unless loopback.
+# ============================================================================
+Func 57
+local %ulen = 0
+local %pos = 1
+local %is_tls = 2
+local %hlen = 3
+local %plen = 4
+local %path_len = 5
+local %has_q = 6
+local %i = 7
+local %ok = 8
+local %is_loop = 9
+
+$f57_b0 = CmpLt %ulen 6
+If $f57_b0
+  Return ZCA_ERR_INVALID_ARG
+End
+# Check "wss://" vs "ws://"
+%ok = 1
+%i = 0
+Block
+  Loop
+    $f57_l1 = CmpLt %i S_WSS_PFX.len
+    $f57_d1 = MaskNot $f57_l1
+    BrIf $f57_d1 1
+    $f57_u1 = Add W_OFF_URL %i
+    $f57_ub1 = RegionLoad u8x1 25 $f57_u1
+    $f57_ui1 = Cast $f57_ub1
+    $f57_c1 = Add S_WSS_PFX.off %i
+    $f57_cb1 = ConstDataLoad u8x1 0 $f57_c1
+    $f57_ci1 = Cast $f57_cb1
+    $f57_eq1 = CmpEq $f57_ui1 $f57_ci1
+    $f57_nq1 = MaskNot $f57_eq1
+    If $f57_nq1
+      %ok = 0
+      Br 2
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f57_iwss = CmpEq %ok 1
+If $f57_iwss
+  %is_tls = 1
+  %pos = S_WSS_PFX.len
+Else
+  %ok = 1
+  %i = 0
+  Block
+    Loop
+      $f57_l2 = CmpLt %i S_WS_PFX.len
+      $f57_d2 = MaskNot $f57_l2
+      BrIf $f57_d2 1
+      $f57_u2 = Add W_OFF_URL %i
+      $f57_ub2 = RegionLoad u8x1 25 $f57_u2
+      $f57_ui2 = Cast $f57_ub2
+      $f57_c2 = Add S_WS_PFX.off %i
+      $f57_cb2 = ConstDataLoad u8x1 0 $f57_c2
+      $f57_ci2 = Cast $f57_cb2
+      $f57_eq2 = CmpEq $f57_ui2 $f57_ci2
+      $f57_nq2 = MaskNot $f57_eq2
+      If $f57_nq2
+        %ok = 0
+        Br 2
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f57_iws = CmpEq %ok 1
+  $f57_nws = MaskNot $f57_iws
+  If $f57_nws
+    Return ZCA_ERR_INVALID_ARG
+  End
+  %is_tls = 0
+  %pos = S_WS_PFX.len
+End
+
+# Parse host (handle optional [::1] brackets)
+%hlen = 0
+$f57_u0 = Add W_OFF_URL %pos
+$f57_b_0 = RegionLoad u8x1 25 $f57_u0
+$f57_i0 = Cast $f57_b_0
+$f57_lb = CmpEq $f57_i0 91
+If $f57_lb
+  %pos = Add %pos 1
+  Block
+    Loop
+      $f57_lt = CmpLt %pos %ulen
+      $f57_dn = MaskNot $f57_lt
+      BrIf $f57_dn 1
+      $f57_up = Add W_OFF_URL %pos
+      $f57_ch = RegionLoad u8x1 25 $f57_up
+      $f57_ci = Cast $f57_ch
+      $f57_rb = CmpEq $f57_ci 93
+      If $f57_rb
+        %pos = Add %pos 1
+        Br 2
+      End
+      $f57_dp = Add W_OFF_HOST %hlen
+      RegionStore u8x1 25 $f57_dp $f57_ch
+      %hlen = Add %hlen 1
+      %pos = Add %pos 1
+      Br 0
+    End
+  End
+Else
+  Block
+    Loop
+      $f57_ltb = CmpLt %pos %ulen
+      $f57_dnb = MaskNot $f57_ltb
+      BrIf $f57_dnb 1
+      $f57_upb = Add W_OFF_URL %pos
+      $f57_chb = RegionLoad u8x1 25 $f57_upb
+      $f57_cib = Cast $f57_chb
+      $f57_cl = CmpEq $f57_cib 58
+      $f57_sl = CmpEq $f57_cib 47
+      $f57_qm = CmpEq $f57_cib 63
+      $f57_s1 = MaskOr $f57_cl $f57_sl
+      $f57_st = MaskOr $f57_s1 $f57_qm
+      If $f57_st
+        Br 2
+      End
+      $f57_dpb = Add W_OFF_HOST %hlen
+      RegionStore u8x1 25 $f57_dpb $f57_chb
+      %hlen = Add %hlen 1
+      %pos = Add %pos 1
+      Br 0
+    End
+  End
+End
+$f57_nh = CmpLt %hlen 1
+If $f57_nh
+  Return ZCA_ERR_INVALID_ARG
+End
+$f57_hn = Add W_OFF_HOST %hlen
+$f57_z0 = Cast u8x1 0
+RegionStore u8x1 25 $f57_hn $f57_z0
+
+# Enforce loopback-only gate for ws://
+$f57_plain = CmpEq %is_tls 0
+If $f57_plain
+  $f57_fl = RegionLoad i64x1 24 IDX_TLS_LOOPBACK
+  $f57_fa = CmpEq $f57_fl 1
+  $f57_nf = MaskNot $f57_fa
+  If $f57_nf
+    Return ZCA_ERR_TLS
+  End
+  %is_loop = 0
+  # Check 127.0.0.1
+  $f57_e127 = CmpEq %hlen S_LOOP_127.len
+  If $f57_e127
+    %ok = 1
+    %i = 0
+    Block
+      Loop
+        $f57_la = CmpLt %i S_LOOP_127.len
+        $f57_da = MaskNot $f57_la
+        BrIf $f57_da 1
+        $f57_ha = Add W_OFF_HOST %i
+        $f57_hb = RegionLoad u8x1 25 $f57_ha
+        $f57_hi = Cast $f57_hb
+        $f57_ca = Add S_LOOP_127.off %i
+        $f57_cba = ConstDataLoad u8x1 0 $f57_ca
+        $f57_cia = Cast $f57_cba
+        $f57_eqa = CmpEq $f57_hi $f57_cia
+        $f57_nqa = MaskNot $f57_eqa
+        If $f57_nqa
+          %ok = 0
+          Br 2
+        End
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f57_m1 = CmpEq %ok 1
+    If $f57_m1
+      %is_loop = 1
+    End
+  End
+  # Check localhost
+  $f57_eloc = CmpEq %hlen S_LOOP_LOCAL.len
+  If $f57_eloc
+    %ok = 1
+    %i = 0
+    Block
+      Loop
+        $f57_lb2 = CmpLt %i S_LOOP_LOCAL.len
+        $f57_db2 = MaskNot $f57_lb2
+        BrIf $f57_db2 1
+        $f57_ha2 = Add W_OFF_HOST %i
+        $f57_hb2 = RegionLoad u8x1 25 $f57_ha2
+        $f57_hi2 = Cast $f57_hb2
+        $f57_ca2 = Add S_LOOP_LOCAL.off %i
+        $f57_cb2l = ConstDataLoad u8x1 0 $f57_ca2
+        $f57_ci2l = Cast $f57_cb2l
+        $f57_eq2l = CmpEq $f57_hi2 $f57_ci2l
+        $f57_nq2l = MaskNot $f57_eq2l
+        If $f57_nq2l
+          %ok = 0
+          Br 2
+        End
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f57_m2 = CmpEq %ok 1
+    If $f57_m2
+      %is_loop = 1
+    End
+  End
+  # Check ::1
+  $f57_ev6 = CmpEq %hlen S_LOOP_V6.len
+  If $f57_ev6
+    %ok = 1
+    %i = 0
+    Block
+      Loop
+        $f57_lb3 = CmpLt %i S_LOOP_V6.len
+        $f57_db3 = MaskNot $f57_lb3
+        BrIf $f57_db3 1
+        $f57_ha3 = Add W_OFF_HOST %i
+        $f57_hb3 = RegionLoad u8x1 25 $f57_ha3
+        $f57_hi3 = Cast $f57_hb3
+        $f57_ca3 = Add S_LOOP_V6.off %i
+        $f57_cb3 = ConstDataLoad u8x1 0 $f57_ca3
+        $f57_ci3 = Cast $f57_cb3
+        $f57_eq3 = CmpEq $f57_hi3 $f57_ci3
+        $f57_nq3 = MaskNot $f57_eq3
+        If $f57_nq3
+          %ok = 0
+          Br 2
+        End
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f57_m3 = CmpEq %ok 1
+    If $f57_m3
+      %is_loop = 1
+    End
+  End
+  $f57_nl = CmpEq %is_loop 0
+  If $f57_nl
+    Return ZCA_ERR_TLS
+  End
+End
+
+# Parse optional :port
+%plen = 0
+$f57_hp = CmpLt %pos %ulen
+If $f57_hp
+  $f57_upp = Add W_OFF_URL %pos
+  $f57_cbp = RegionLoad u8x1 25 $f57_upp
+  $f57_cip = Cast $f57_cbp
+  $f57_col = CmpEq $f57_cip 58
+  If $f57_col
+    %pos = Add %pos 1
+    Block
+      Loop
+        $f57_l3 = CmpLt %pos %ulen
+        $f57_d3 = MaskNot $f57_l3
+        BrIf $f57_d3 1
+        $f57_p3 = Add W_OFF_URL %pos
+        $f57_c3 = RegionLoad u8x1 25 $f57_p3
+        $f57_i3 = Cast $f57_c3
+        $f57_sl3 = CmpEq $f57_i3 47
+        $f57_qm3 = CmpEq $f57_i3 63
+        $f57_st3 = MaskOr $f57_sl3 $f57_qm3
+        If $f57_st3
+          Br 2
+        End
+        $f57_dp3 = Add W_OFF_PORT %plen
+        RegionStore u8x1 25 $f57_dp3 $f57_c3
+        %plen = Add %plen 1
+        %pos = Add %pos 1
+        Br 0
+      End
+    End
+  End
+End
+$f57_np = CmpEq %plen 0
+If $f57_np
+  $f57_t1 = CmpEq %is_tls 1
+  If $f57_t1
+    _ = Call 46(S_PORT_443.off, S_PORT_443.len, W_OFF_PORT)
+    %plen = S_PORT_443.len
+  Else
+    _ = Call 46(S_PORT_80.off, S_PORT_80.len, W_OFF_PORT)
+    %plen = S_PORT_80.len
+  End
+End
+$f57_pn = Add W_OFF_PORT %plen
+RegionStore u8x1 25 $f57_pn $f57_z0
+
+# Copy path (default "/") and check if '?' already present
+%path_len = 0
+%has_q = 0
+$f57_rem = CmpLt %pos %ulen
+If $f57_rem
+  $f57_f1 = Add W_OFF_URL %pos
+  $f57_fb = RegionLoad u8x1 25 $f57_f1
+  $f57_fi = Cast $f57_fb
+  $f57_eqsl = CmpEq $f57_fi 47
+  $f57_nq = MaskNot $f57_eqsl
+  If $f57_nq
+    $f57_slu = Cast u8x1 47
+    RegionStore u8x1 25 W_OFF_PATH $f57_slu
+    %path_len = 1
+  End
+  Block
+    Loop
+      $f57_l4 = CmpLt %pos %ulen
+      $f57_d4 = MaskNot $f57_l4
+      BrIf $f57_d4 1
+      $f57_p4 = Add W_OFF_URL %pos
+      $f57_c4 = RegionLoad u8x1 25 $f57_p4
+      $f57_i4 = Cast $f57_c4
+      $f57_iq = CmpEq $f57_i4 63
+      If $f57_iq
+        %has_q = 1
+      End
+      $f57_dp4 = Add W_OFF_PATH %path_len
+      RegionStore u8x1 25 $f57_dp4 $f57_c4
+      %path_len = Add %path_len 1
+      %pos = Add %pos 1
+      Br 0
+    End
+  End
+Else
+  $f57_sl2 = Cast u8x1 47
+  RegionStore u8x1 25 W_OFF_PATH $f57_sl2
+  %path_len = 1
+End
+
+# Append ?zpw_ver=<v>&zpw_type=<t>&t=<ms>
+$f57_pp = Add W_OFF_PATH %path_len
+$f57_hq = CmpEq %has_q 1
+If $f57_hq
+  $f57_amp = Cast u8x1 38
+  RegionStore u8x1 25 $f57_pp $f57_amp
+Else
+  $f57_qmk = Cast u8x1 63
+  RegionStore u8x1 25 $f57_pp $f57_qmk
+End
+$f57_pcur = Add $f57_pp 1
+$f57_pcur2 = Call 46(S_Q_VER.off, S_Q_VER.len, $f57_pcur)
+$f57_zv = RegionLoad i64x1 24 IDX_ZPW_VER
+$f57_zvp = CmpGt $f57_zv 0
+$f57_zv0 = MaskNot $f57_zvp
+local %zver = 10
+%zver = $f57_zv
+If $f57_zv0
+  %zver = 645
+End
+$f57_pcur3 = Call 48(%zver, $f57_pcur2)
+$f57_pcur4 = Call 46(S_Q_TYPE.off, S_Q_TYPE.len, $f57_pcur3)
+$f57_zt = RegionLoad i64x1 24 IDX_ZPW_TYPE
+$f57_ztp = CmpGt $f57_zt 0
+$f57_zt0 = MaskNot $f57_ztp
+local %ztype = 11
+%ztype = $f57_zt
+If $f57_zt0
+  %ztype = 30
+End
+$f57_pcur5 = Call 48(%ztype, $f57_pcur4)
+$f57_pcur6 = Call 46(S_Q_T.off, S_Q_T.len, $f57_pcur5)
+$f57_ns = SysClockGettime 0
+$f57_ms = Div $f57_ns 1000000
+$f57_pend = Call 48($f57_ms, $f57_pcur6)
+%path_len = Sub $f57_pend W_OFF_PATH
+
+RegionStore i64x1 26 WS_ST_IS_TLS %is_tls
+RegionStore i64x1 26 WS_ST_HOST_LEN %hlen
+RegionStore i64x1 26 WS_ST_PORT_LEN %plen
+RegionStore i64x1 26 WS_ST_PATH_LEN %path_len
+End 0
+
+# ============================================================================
+# func 58: decode_and_emit_zalo_frame(plen, out_off) -> ev_len | 0 | <0
+# Parses Zalo binary frame [version, cmd_lo, cmd_hi, sub_cmd, ...json] from ws.payload.
+# ============================================================================
+Func 58
+local %plen = 0
+local %out_off = 1
+local %ver = 2
+local %cmd = 3
+local %sub = 4
+local %blen = 5
+local %i = 6
+local %v_idx = 7
+local %enc_type = 8
+local %klen = 9
+local %dlen = 10
+local %dec_len = 11
+local %inner_off = 12
+local %inner_len = 13
+local %ev_kind = 14
+local %pos = 15
+local %jlen = 16
+local %arr_idx = 17
+local %el0 = 18
+local %cnt_idx = 19
+
+$f58_lt4 = CmpLt %plen 4
+If $f58_lt4
+  Return 0
+End
+$f58_b0 = RegionLoad u8x1 17 0
+%ver = Cast $f58_b0
+$f58_b1 = RegionLoad u8x1 17 1
+$f58_b2 = RegionLoad u8x1 17 2
+$f58_b3 = RegionLoad u8x1 17 3
+$f58_i1 = Cast $f58_b1
+$f58_i2 = Cast $f58_b2
+$f58_hi = Shl $f58_i2 8
+%cmd = BitOr $f58_i1 $f58_hi
+%sub = Cast $f58_b3
+RegionStore i64x1 26 WS_ST_CMD %cmd
+RegionStore i64x1 26 WS_ST_SUB_CMD %sub
+
+# Check cmd=3000, sub_cmd=0 (Duplicate Connection -> fatal close 3000)
+$f58_v1 = CmpEq %ver 1
+$f58_c3k = CmpEq %cmd 3000
+$f58_s0 = CmpEq %sub 0
+$f58_d1a = MaskAnd $f58_v1 $f58_c3k
+$f58_dup = MaskAnd $f58_d1a $f58_s0
+If $f58_dup
+  _ = Call 54(3000, 1)
+  $f58_cl = Call 55(3000, %out_off)
+  Return $f58_cl
+End
+
+%blen = Sub %plen 4
+$f58_bz = CmpLt %blen 1
+$f58_bb = CmpGt %blen 4194304
+$f58_badb = MaskOr $f58_bz $f58_bb
+If $f58_badb
+  Return 0
+End
+
+# Copy JSON body ws.payload[4..plen) -> json.src[0..blen) and parse
+$f58_jsl = RegionLen 2
+$f58_jng = CmpLt $f58_jsl %blen
+If $f58_jng
+  $f58_jdl = Sub %blen $f58_jsl
+  _ = RegionGrow 2 $f58_jdl
+End
+%i = 0
+Block
+  Loop
+    $f58_l1 = CmpLt %i %blen
+    $f58_d1 = MaskNot $f58_l1
+    BrIf $f58_d1 1
+    $f58_sp = Add 4 %i
+    $f58_b = RegionLoad u8x1 17 $f58_sp
+    RegionStore u8x1 2 %i $f58_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f58_nc = Call json::parse(%blen)
+$f58_pe = CmpLt $f58_nc 1
+If $f58_pe
+  Return 0
+End
+
+# Handshake / cipher key: version=1, cmd=1, sub_cmd=1
+$f58_c1 = CmpEq %cmd 1
+$f58_s1 = CmpEq %sub 1
+$f58_k1 = MaskAnd $f58_v1 $f58_c1
+$f58_k2 = MaskAnd $f58_k1 $f58_s1
+If $f58_k2
+  %v_idx = Call 49(0, K_KEY.off, K_KEY.len)
+  $f58_hk0 = CmpLt %v_idx 0
+  $f58_hk = MaskNot $f58_hk0
+  If $f58_hk
+    %klen = Call json::unescape_str(%v_idx, 0)
+    $f58_kp = CmpGt %klen 0
+    If $f58_kp
+      %i = 0
+      Block
+        Loop
+          $f58_l2 = CmpLt %i %klen
+          $f58_d2 = MaskNot $f58_l2
+          BrIf $f58_d2 1
+          $f58_kb = RegionLoad u8x1 5 %i
+          $f58_dp = Add CTX_SCRATCH %i
+          RegionStore u8x1 23 $f58_dp $f58_kb
+          $f58_z0 = Cast u8x1 0
+          RegionStore u8x1 5 %i $f58_z0
+          %i = Add %i 1
+          Br 0
+        End
+      End
+      _ = Call zcactx::set_field(FLD_WS_KEY, CTX_SCRATCH, %klen)
+      %i = 0
+      Block
+        Loop
+          $f58_l3 = CmpLt %i %klen
+          $f58_d3 = MaskNot $f58_l3
+          BrIf $f58_d3 1
+          $f58_dp3 = Add CTX_SCRATCH %i
+          $f58_z3 = Cast u8x1 0
+          RegionStore u8x1 23 $f58_dp3 $f58_z3
+          %i = Add %i 1
+          Br 0
+        End
+      End
+      RegionStore i64x1 26 WS_ST_HAS_KEY 1
+      $f58_ns = SysClockGettime 1
+      $f58_ms = Div $f58_ns 1000000
+      RegionStore i64x1 26 WS_ST_LAST_PING $f58_ms
+      _ = Call 46(S_EV_CIPHER.off, S_EV_CIPHER.len, %out_off)
+      Return S_EV_CIPHER.len
+    End
+  End
+  Return 0
+End
+
+# Decode event payload ("data" + "encrypt" 0..3) into json.src[0..dec_len)
+%inner_off = 0
+%inner_len = %blen
+%v_idx = Call 49(0, K_DATA.off, K_DATA.len)
+$f58_hd0 = CmpLt %v_idx 0
+$f58_hd = MaskNot $f58_hd0
+If $f58_hd
+  $f58_dk = Call json::node_kind(%v_idx)
+  $f58_ds = CmpEq $f58_dk JKIND_STRING
+  If $f58_ds
+    # Read encrypt type (default 0)
+    %enc_type = 0
+    $f58_ei = Call 49(0, K_ENCRYPT.off, K_ENCRYPT.len)
+    $f58_he0 = CmpLt $f58_ei 0
+    $f58_he = MaskNot $f58_he0
+    If $f58_he
+      $f58_ek = Call json::node_kind($f58_ei)
+      $f58_en = CmpEq $f58_ek JKIND_NUMBER
+      If $f58_en
+        %enc_type = Call json::read_i64($f58_ei)
+      End
+    End
+    %dlen = Call json::unescape_str(%v_idx, 0)
+    $f58_db = CmpLt %dlen 1
+    If $f58_db
+      Return 0
+    End
+    # Ensure zcac.in capacity for key + data
+    $f58_need = Add 256 %dlen
+    $f58_cin = RegionLen 19
+    $f58_cs = CmpLt $f58_cin $f58_need
+    If $f58_cs
+      $f58_cdl = Sub $f58_need $f58_cin
+      _ = RegionGrow 19 $f58_cdl
+    End
+    # Load ws_cipher_key into zcac.in[0..klen)
+    %klen = Call zcactx::get_field(FLD_WS_KEY, CTX_SCRATCH)
+    $f58_kneg = CmpLt %klen 0
+    If $f58_kneg
+      %klen = 0
+    End
+    $f58_need_k = CmpGt %enc_type 1
+    $f58_nok = CmpEq %klen 0
+    $f58_mk = MaskAnd $f58_need_k $f58_nok
+    If $f58_mk
+      Return ZCA_ERR_AUTH
+    End
+    %i = 0
+    Block
+      Loop
+        $f58_l4 = CmpLt %i %klen
+        $f58_d4 = MaskNot $f58_l4
+        BrIf $f58_d4 1
+        $f58_s4 = Add CTX_SCRATCH %i
+        $f58_b4 = RegionLoad u8x1 23 $f58_s4
+        RegionStore u8x1 19 %i $f58_b4
+        $f58_z4 = Cast u8x1 0
+        RegionStore u8x1 23 $f58_s4 $f58_z4
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    # Copy unescaped data string into zcac.in[256..256+dlen)
+    %i = 0
+    Block
+      Loop
+        $f58_l5 = CmpLt %i %dlen
+        $f58_d5 = MaskNot $f58_l5
+        BrIf $f58_d5 1
+        $f58_b5 = RegionLoad u8x1 5 %i
+        $f58_p5 = Add 256 %i
+        RegionStore u8x1 19 $f58_p5 $f58_b5
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f58_kspan = Call 42(0, %klen)
+    $f58_dspan = Call 42(256, %dlen)
+    %dec_len = Call zcac::decrypt_ws_data(%enc_type, $f58_kspan, $f58_dspan, 0)
+    # Zero key material immediately
+    _ = Call zcac::zero_keys()
+    %i = 0
+    Block
+      Loop
+        $f58_l6 = CmpLt %i %klen
+        $f58_d6 = MaskNot $f58_l6
+        BrIf $f58_d6 1
+        $f58_z6 = Cast u8x1 0
+        RegionStore u8x1 19 %i $f58_z6
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f58_de = CmpLt %dec_len 1
+    If $f58_de
+      Return %dec_len
+    End
+    # Copy decrypted JSON from zcac.out[0..dec_len) -> json.src and re-parse
+    $f58_js2 = RegionLen 2
+    $f58_jg2 = CmpLt $f58_js2 %dec_len
+    If $f58_jg2
+      $f58_jd2 = Sub %dec_len $f58_js2
+      _ = RegionGrow 2 $f58_jd2
+    End
+    %i = 0
+    Block
+      Loop
+        $f58_l7 = CmpLt %i %dec_len
+        $f58_d7 = MaskNot $f58_l7
+        BrIf $f58_d7 1
+        $f58_b7 = RegionLoad u8x1 20 %i
+        RegionStore u8x1 2 %i $f58_b7
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $f58_nc2 = Call json::parse(%dec_len)
+    $f58_pe2 = CmpLt $f58_nc2 1
+    If $f58_pe2
+      Return ZCA_ERR_JSON
+    End
+    %inner_off = 0
+    %inner_len = %dec_len
+  End
+End
+
+# Unwrap inner "data" object/array if present (matching zca-rs decode_event_data)
+local %pay_idx = 20
+%pay_idx = 0
+$f58_id = Call 49(0, K_DATA.off, K_DATA.len)
+$f58_hid0 = CmpLt $f58_id 0
+$f58_hid = MaskNot $f58_hid0
+If $f58_hid
+  $f58_ik = Call json::node_kind($f58_id)
+  $f58_io = CmpEq $f58_ik JKIND_OBJECT
+  $f58_ia = CmpEq $f58_ik JKIND_ARRAY
+  $f58_ic = MaskOr $f58_io $f58_ia
+  If $f58_ic
+    %pay_idx = $f58_id
+    %inner_off = Call json::node_off($f58_id)
+    %inner_len = Call json::node_len($f58_id)
+  End
+End
+
+# Classify normalized event type from (cmd, sub_cmd) + payload structure
+# ev_kind: 1=message, 2=group_message, 3=undo, 4=old_messages, 5=reaction,
+#          6=old_reactions, 7=seen, 8=delivered, 9=typing, 10=friend,
+#          11=group_event, 12=upload_attachment, 13=control, 14=raw
+%ev_kind = 14
+$f58_m501 = CmpEq %cmd 501
+$f58_m551 = CmpEq %cmd 551
+$f58_m1to1 = MaskOr $f58_m501 $f58_m551
+$f58_is501 = MaskAnd $f58_m1to1 $f58_s0
+If $f58_is501
+  %ev_kind = 1
+  %arr_idx = Call 49(%pay_idx, K_MSGS.off, K_MSGS.len)
+  $f58_ha10 = CmpLt %arr_idx 0
+  $f58_ha1 = MaskNot $f58_ha10
+  If $f58_ha1
+    %el0 = Call json::arr_get(%arr_idx, 0)
+    $f58_he10 = CmpLt %el0 0
+    $f58_he1 = MaskNot $f58_he10
+    If $f58_he1
+      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
+      $f58_hc10 = CmpLt %cnt_idx 0
+      $f58_hc1 = MaskNot $f58_hc10
+      If $f58_hc1
+        $f58_ck1 = Call json::node_kind(%cnt_idx)
+        $f58_co1 = CmpEq $f58_ck1 JKIND_OBJECT
+        If $f58_co1
+          $f58_dm1 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
+          $f58_hdm10 = CmpLt $f58_dm1 0
+          $f58_hdm1 = MaskNot $f58_hdm10
+          If $f58_hdm1
+            %ev_kind = 3
+          End
+        End
+      End
+    End
+  End
+End
+
+$f58_c521 = CmpEq %cmd 521
+$f58_m521 = MaskAnd $f58_c521 $f58_s0
+If $f58_m521
+  %ev_kind = 2
+  %arr_idx = Call 49(%pay_idx, K_GROUP_MSGS.off, K_GROUP_MSGS.len)
+  $f58_ha20 = CmpLt %arr_idx 0
+  $f58_ha2 = MaskNot $f58_ha20
+  If $f58_ha2
+    %el0 = Call json::arr_get(%arr_idx, 0)
+    $f58_he20 = CmpLt %el0 0
+    $f58_he2 = MaskNot $f58_he20
+    If $f58_he2
+      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
+      $f58_hc20 = CmpLt %cnt_idx 0
+      $f58_hc2 = MaskNot $f58_hc20
+      If $f58_hc2
+        $f58_ck2 = Call json::node_kind(%cnt_idx)
+        $f58_co2 = CmpEq $f58_ck2 JKIND_OBJECT
+        If $f58_co2
+          $f58_dm2 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
+          $f58_hdm20 = CmpLt $f58_dm2 0
+          $f58_hdm2 = MaskNot $f58_hdm20
+          If $f58_hdm2
+            %ev_kind = 3
+          End
+        End
+      End
+    End
+  End
+End
+
+$f58_c510 = CmpEq %cmd 510
+$f58_c511 = CmpEq %cmd 511
+$f58_om_or = MaskOr $f58_c510 $f58_c511
+$f58_om_s1 = CmpEq %sub 1
+$f58_oldm = MaskAnd $f58_om_or $f58_om_s1
+If $f58_oldm
+  %ev_kind = 4
+End
+
+$f58_c612 = CmpEq %cmd 612
+If $f58_c612
+  %ev_kind = 5
+End
+
+$f58_c610 = CmpEq %cmd 610
+$f58_c611 = CmpEq %cmd 611
+$f58_oldr = MaskOr $f58_c610 $f58_c611
+If $f58_oldr
+  %ev_kind = 6
+End
+
+$f58_c502 = CmpEq %cmd 502
+$f58_c522 = CmpEq %cmd 522
+$f58_sd_or = MaskOr $f58_c502 $f58_c522
+$f58_sd = MaskAnd $f58_sd_or $f58_s0
+If $f58_sd
+  %ev_kind = 7
+  $f58_si1 = Call 49(%pay_idx, K_SEENS.off, K_SEENS.len)
+  $f58_sl1 = CmpLt $f58_si1 0
+  $f58_hs1 = MaskNot $f58_sl1
+  $f58_si2 = Call 49(%pay_idx, K_GROUP_SEENS.off, K_GROUP_SEENS.len)
+  $f58_sl2 = CmpLt $f58_si2 0
+  $f58_hs2 = MaskNot $f58_sl2
+  $f58_hsn = MaskOr $f58_hs1 $f58_hs2
+  $f58_nsn = MaskNot $f58_hsn
+  If $f58_nsn
+    $f58_di1 = Call 49(%pay_idx, K_DELIVEREDS.off, K_DELIVEREDS.len)
+    $f58_dl1 = CmpLt $f58_di1 0
+    $f58_hdl = MaskNot $f58_dl1
+    If $f58_hdl
+      %ev_kind = 8
+    End
+  End
+End
+
+$f58_c602a = CmpEq %cmd 602
+$f58_c602 = MaskAnd $f58_c602a $f58_s0
+If $f58_c602
+  %ev_kind = 9
+End
+
+$f58_c601a = CmpEq %cmd 601
+$f58_c601 = MaskAnd $f58_c601a $f58_s0
+If $f58_c601
+  %ev_kind = 13
+  %arr_idx = Call 49(%pay_idx, K_CONTROLS.off, K_CONTROLS.len)
+  $f58_hac0 = CmpLt %arr_idx 0
+  $f58_hac = MaskNot $f58_hac0
+  If $f58_hac
+    %el0 = Call json::arr_get(%arr_idx, 0)
+    $f58_hec0 = CmpLt %el0 0
+    $f58_hec = MaskNot $f58_hec0
+    If $f58_hec
+      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
+      $f58_hcc0 = CmpLt %cnt_idx 0
+      $f58_hcc = MaskNot $f58_hcc0
+      If $f58_hcc
+        $f58_ati = Call 49(%cnt_idx, K_ACT_TYPE.off, K_ACT_TYPE.len)
+        $f58_hat0 = CmpLt $f58_ati 0
+        $f58_hat = MaskNot $f58_hat0
+        If $f58_hat
+          $f58_atl = Call json::unescape_str($f58_ati, 0)
+          # Compare act_type against "fr" (2), "group" (5), "file_done" (9)
+          $f58_afr = CmpEq $f58_atl 2
+          If $f58_afr
+            $f58_f0u = RegionLoad u8x1 5 0
+            $f58_f1u = RegionLoad u8x1 5 1
+            $f58_f0 = Cast $f58_f0u
+            $f58_f1 = Cast $f58_f1u
+            $f58_fe0 = CmpEq $f58_f0 102
+            $f58_fe1 = CmpEq $f58_f1 114
+            $f58_isfr = MaskAnd $f58_fe0 $f58_fe1
+            If $f58_isfr
+              %ev_kind = 10
+            End
+          End
+          $f58_agr = CmpEq $f58_atl 5
+          If $f58_agr
+            $f58_g0u = RegionLoad u8x1 5 0
+            $f58_g1u = RegionLoad u8x1 5 1
+            $f58_g0 = Cast $f58_g0u
+            $f58_g1 = Cast $f58_g1u
+            $f58_ge0 = CmpEq $f58_g0 103
+            $f58_ge1 = CmpEq $f58_g1 114
+            $f58_isgr = MaskAnd $f58_ge0 $f58_ge1
+            If $f58_isgr
+              %ev_kind = 11
+            End
+          End
+          $f58_afd = CmpEq $f58_atl 9
+          If $f58_afd
+            $f58_u0u = RegionLoad u8x1 5 0
+            $f58_u1u = RegionLoad u8x1 5 1
+            $f58_u0 = Cast $f58_u0u
+            $f58_u1 = Cast $f58_u1u
+            $f58_ue0 = CmpEq $f58_u0 102
+            $f58_ue1 = CmpEq $f58_u1 105
+            $f58_isfd = MaskAnd $f58_ue0 $f58_ue1
+            If $f58_isfd
+              %ev_kind = 12
+            End
+          End
+        End
+      End
+    End
+  End
+End
+
+# Serialize normalized event JSON into W_OFF_EV_STAGE then copy to out_off
+%pos = Call 46(S_EV_TYPE_P1.off, S_EV_TYPE_P1.len, W_OFF_EV_STAGE)
+$f58_k_1 = CmpEq %ev_kind 1
+If $f58_k_1
+  %pos = Call 46(S_T_MSG.off, S_T_MSG.len, %pos)
+Else
+  $f58_k_2 = CmpEq %ev_kind 2
+  If $f58_k_2
+    %pos = Call 46(S_T_GMSG.off, S_T_GMSG.len, %pos)
+  Else
+    $f58_k_3 = CmpEq %ev_kind 3
+    If $f58_k_3
+      %pos = Call 46(S_T_UNDO.off, S_T_UNDO.len, %pos)
+    Else
+      $f58_k_4 = CmpEq %ev_kind 4
+      If $f58_k_4
+        %pos = Call 46(S_T_OLD_MSG.off, S_T_OLD_MSG.len, %pos)
+      Else
+        $f58_k_5 = CmpEq %ev_kind 5
+        If $f58_k_5
+          %pos = Call 46(S_T_REACT.off, S_T_REACT.len, %pos)
+        Else
+          $f58_k_6 = CmpEq %ev_kind 6
+          If $f58_k_6
+            %pos = Call 46(S_T_OLD_REACT.off, S_T_OLD_REACT.len, %pos)
+          Else
+            $f58_k_7 = CmpEq %ev_kind 7
+            If $f58_k_7
+              %pos = Call 46(S_T_SEEN.off, S_T_SEEN.len, %pos)
+            Else
+              $f58_k_8 = CmpEq %ev_kind 8
+              If $f58_k_8
+                %pos = Call 46(S_T_DELIV.off, S_T_DELIV.len, %pos)
+              Else
+                $f58_k_9 = CmpEq %ev_kind 9
+                If $f58_k_9
+                  %pos = Call 46(S_T_TYPING.off, S_T_TYPING.len, %pos)
+                Else
+                  $f58_k_10 = CmpEq %ev_kind 10
+                  If $f58_k_10
+                    %pos = Call 46(S_T_FRIEND.off, S_T_FRIEND.len, %pos)
+                  Else
+                    $f58_k_11 = CmpEq %ev_kind 11
+                    If $f58_k_11
+                      %pos = Call 46(S_T_GROUP.off, S_T_GROUP.len, %pos)
+                    Else
+                      $f58_k_12 = CmpEq %ev_kind 12
+                      If $f58_k_12
+                        %pos = Call 46(S_T_UPLOAD.off, S_T_UPLOAD.len, %pos)
+                      Else
+                        $f58_k_13 = CmpEq %ev_kind 13
+                        If $f58_k_13
+                          %pos = Call 46(S_T_CTRL.off, S_T_CTRL.len, %pos)
+                        Else
+                          %pos = Call 46(S_T_RAW.off, S_T_RAW.len, %pos)
+                        End
+                      End
+                    End
+                  End
+                End
+              End
+            End
+          End
+        End
+      End
+    End
+  End
+End
+%pos = Call 46(S_EV_CMD.off, S_EV_CMD.len, %pos)
+%pos = Call 48(%cmd, %pos)
+%pos = Call 46(S_EV_SUB.off, S_EV_SUB.len, %pos)
+%pos = Call 48(%sub, %pos)
+%pos = Call 46(S_EV_DATA.off, S_EV_DATA.len, %pos)
+# Copy verbatim JSON data slice from json.src[inner_off..+inner_len)
+%i = 0
+Block
+  Loop
+    $f58_lc = CmpLt %i %inner_len
+    $f58_dc = MaskNot $f58_lc
+    BrIf $f58_dc 1
+    $f58_sc = Add %inner_off %i
+    $f58_bc = RegionLoad u8x1 2 $f58_sc
+    RegionStore u8x1 25 %pos $f58_bc
+    %pos = Add %pos 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+%pos = Call 46(S_EV_END.off, S_EV_END.len, %pos)
+%jlen = Sub %pos W_OFF_EV_STAGE
+$f58_o1 = CmpLt %out_off 0
+$f58_ec = Add %out_off %jlen
+$f58_o2 = CmpGt $f58_ec W_CALLER_LIMIT
+$f58_ob = MaskOr $f58_o1 $f58_o2
+If $f58_ob
+  Return ZCA_ERR_BUFFER_TOO_SMALL
+End
+_ = Call 47(W_OFF_EV_STAGE, %jlen, %out_off)
+End %jlen
+
+# ============================================================================
+# EXPORT func 59: zcaws::init() -> 0
+# ============================================================================
+$fn_ws_init = Func zcaws::init
+$f59_el = RegionLen 25
+$f59_es = CmpLt $f59_el ZCAWS_EV_MAX
+If $f59_es
+  RegionNew u8x1 25 ZCAWS_EV_MAX
+End
+$f59_sl = RegionLen 26
+$f59_ss = CmpLt $f59_sl ZCAWS_STATE_WORDS
+If $f59_ss
+  RegionNew i64x1 26 ZCAWS_STATE_WORDS
+End
+RegionStore i64x1 26 WS_ST_CONNECTED 0
+RegionStore i64x1 26 WS_ST_SOCK_FD -1
+RegionStore i64x1 26 WS_ST_TLS_SLOT -1
+RegionStore i64x1 26 WS_ST_PING_MS 20000
+RegionStore i64x1 26 WS_ST_CLOSE_CODE 0
+RegionStore i64x1 26 WS_ST_RETRY_CNT 0
+RegionStore i64x1 26 WS_ST_CMD 0
+RegionStore i64x1 26 WS_ST_SUB_CMD 0
+RegionStore i64x1 26 WS_ST_TLS_CTX -1
+RegionStore i64x1 26 WS_ST_IS_TLS 1
+RegionStore i64x1 26 WS_ST_RX_LEN 0
+RegionStore i64x1 26 WS_ST_REQ_SEQ 0
+RegionStore i64x1 26 WS_ST_HAS_KEY 0
+_ = Call base64::init()
+_ = Call json::init()
+_ = Call tls::init()
+_ = Call httpc::init()
+$f59_hscl = RegionLen 13
+$f59_hscs = CmpLt $f59_hscl 65536
+If $f59_hscs
+  RegionNew u8x1 13 65536
+End
+_ = Call ws::init()
+End 0
+
+# ============================================================================
+# EXPORT func 60: zcaws::connect() -> sock_fd | <0
+# ============================================================================
+Func zcaws::connect
+local %ulen = 0
+local %i = 1
+local %fd = 2
+local %res_ptr = 3
+local %fam = 4
+local %styp = 5
+local %proto = 6
+local %alen = 7
+local %aptr = 8
+local %is_tls = 9
+local %hlen = 10
+local %plen = 11
+local %path_len = 12
+local %ctx_id = 13
+local %sess = 14
+local %hs = 15
+local %wlen = 16
+local %rx_tot = 17
+local %consumed = 18
+local %left = 19
+local %tx_pos = 20
+local %ck_len = 21
+local %ua_len = 22
+
+# Ensure initialized
+$f60_sl = RegionLen 26
+$f60_ss = CmpLt $f60_sl ZCAWS_STATE_WORDS
+If $f60_ss
+  _ = Call zcaws::init()
+End
+# Close any existing connection cleanly
+$f60_old = RegionLoad i64x1 26 WS_ST_SOCK_FD
+$f60_ho = CmpGt $f60_old -1
+If $f60_ho
+  _ = Call 54(1000, 0)
+End
+
+# Fetch next zpw_ws endpoint from zcactx
+%ulen = Call zcactx::ws_next_url(CTX_SCRATCH)
+$f60_nu = CmpLt %ulen 6
+If $f60_nu
+  Return ZCA_ERR_AUTH
+End
+%i = 0
+Block
+  Loop
+    $f60_l1 = CmpLt %i %ulen
+    $f60_d1 = MaskNot $f60_l1
+    BrIf $f60_d1 1
+    $f60_s1 = Add CTX_SCRATCH %i
+    $f60_b1 = RegionLoad u8x1 23 $f60_s1
+    $f60_p1 = Add W_OFF_URL %i
+    RegionStore u8x1 25 $f60_p1 $f60_b1
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_pr = Call 57(%ulen)
+$f60_pe = CmpLt $f60_pr 0
+If $f60_pe
+  Return $f60_pr
+End
+%is_tls = RegionLoad i64x1 26 WS_ST_IS_TLS
+%hlen = RegionLoad i64x1 26 WS_ST_HOST_LEN
+%plen = RegionLoad i64x1 26 WS_ST_PORT_LEN
+%path_len = RegionLoad i64x1 26 WS_ST_PATH_LEN
+
+# Prepare struct addrinfo hints (48B zeroed, ai_socktype=SOCK_STREAM at offset 8)
+%i = 0
+Block
+  Loop
+    $f60_l2 = CmpLt %i 48
+    $f60_d2 = MaskNot $f60_l2
+    BrIf $f60_d2 1
+    $f60_p2 = Add W_OFF_HINTS %i
+    $f60_z2 = Cast u8x1 0
+    RegionStore u8x1 25 $f60_p2 $f60_z2
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_h8 = Add W_OFF_HINTS 8
+$f60_u1 = Cast u8x1 SOCK_STREAM
+RegionStore u8x1 25 $f60_h8 $f60_u1
+RegionStore i64x1 26 WS_ST_AI_RES 0
+
+# getaddrinfo(host, port, hints, &res)
+$f60_hn = Add %hlen 1
+$f60_pn = Add %plen 1
+RegionLease u8x1 25
+$f60_bh = FfiBuf 25 ptr_nul W_OFF_HOST $f60_hn
+$f60_bp = FfiBuf 25 ptr_nul W_OFF_PORT $f60_pn
+$f60_bi = FfiBuf 25 ptr_ro W_OFF_HINTS 48
+$f60_br = FfiBuf 26 ptr_mut WS_ST_AI_RES 1
+CallArg proof=1 $f60_br none none
+$f60_ga0 = FfiCall 0 $f60_bh $f60_bp $f60_bi
+RegionEndLease u8x1 25
+$f60_ga = Call 41($f60_ga0)
+%res_ptr = RegionLoad i64x1 26 WS_ST_AI_RES
+$f60_ga0eq = CmpEq $f60_ga 0
+$f60_gb1 = MaskNot $f60_ga0eq
+$f60_gb2 = CmpEq %res_ptr 0
+$f60_gb = MaskOr $f60_gb1 $f60_gb2
+If $f60_gb
+  Return ZCA_ERR_NET
+End
+
+# Copy struct addrinfo (48B) -> zcaws.state[25..31)
+$f60_aid = FfiBuf 26 ptr_mut WS_ST_AI_W0 6
+_ = FfiCall 8 $f60_aid %res_ptr 48
+$f60_w0 = RegionLoad i64x1 26 WS_ST_AI_W0
+$f60_w1 = RegionLoad i64x1 26 WS_ST_AI_W1
+$f60_w2 = RegionLoad i64x1 26 WS_ST_AI_W2
+%aptr = RegionLoad i64x1 26 WS_ST_AI_W3
+$f60_fs = ShrU $f60_w0 32
+%fam = BitAnd $f60_fs MASK_32
+%styp = BitAnd $f60_w1 MASK_32
+$f60_ps = ShrU $f60_w1 32
+%proto = BitAnd $f60_ps MASK_32
+%alen = BitAnd $f60_w2 MASK_32
+$f60_ab1 = CmpLt %alen 16
+$f60_ab2 = CmpGt %alen 128
+$f60_ab = MaskOr $f60_ab1 $f60_ab2
+If $f60_ab
+  _ = FfiCall 1 %res_ptr none none
+  Return ZCA_ERR_NET
+End
+$f60_sad = FfiBuf 25 ptr_mut W_OFF_SOCKADDR %alen
+_ = FfiCall 8 $f60_sad %aptr %alen
+_ = FfiCall 1 %res_ptr none none
+
+# socket() + TCP_NODELAY + connect()
+$f60_fd0 = FfiCall 2 %fam %styp %proto
+%fd = Call 41($f60_fd0)
+$f60_fe = CmpLt %fd 0
+If $f60_fe
+  Return ZCA_ERR_NET
+End
+RegionStore u8x1 25 W_OFF_OPTVAL $f60_u1
+$f60_o1 = Add W_OFF_OPTVAL 1
+$f60_o2 = Add W_OFF_OPTVAL 2
+$f60_o3 = Add W_OFF_OPTVAL 3
+$f60_z0 = Cast u8x1 0
+RegionStore u8x1 25 $f60_o1 $f60_z0
+RegionStore u8x1 25 $f60_o2 $f60_z0
+RegionStore u8x1 25 $f60_o3 $f60_z0
+$f60_c4 = ConstI64 4
+$f60_ptcp = ConstI64 IPPROTO_TCP
+$f60_ndly = ConstI64 TCP_NODELAY
+$f60_fdv = LocalGet 2
+RegionLease u8x1 25
+$f60_ob = FfiBuf 25 ptr_ro W_OFF_OPTVAL 4
+CallArg proof=1 $f60_ob $f60_c4 none
+_ = FfiCall 3 $f60_fdv $f60_ptcp $f60_ndly
+$f60_sb = FfiBuf 25 ptr_ro W_OFF_SOCKADDR %alen
+$f60_cn0 = FfiCall 4 %fd $f60_sb %alen
+RegionEndLease u8x1 25
+$f60_cn = Call 41($f60_cn0)
+$f60_ce = CmpLt $f60_cn 0
+If $f60_ce
+  _ = FfiCall 7 %fd none none
+  Return ZCA_ERR_NET
+End
+
+# Switch socket to O_NONBLOCK via fcntl(F_GETFL/F_SETFL)
+$f60_fl0 = FfiCall 10 %fd F_GETFL 0
+$f60_fl = Call 41($f60_fl0)
+$f60_fln = BitOr $f60_fl O_NONBLOCK
+_ = FfiCall 10 %fd F_SETFL $f60_fln
+
+RegionStore i64x1 26 WS_ST_SOCK_FD %fd
+RegionStore i64x1 26 WS_ST_TLS_SLOT -1
+
+# TLS Handshake when is_tls == 1
+$f60_dotls = CmpEq %is_tls 1
+If $f60_dotls
+  %ctx_id = RegionLoad i64x1 26 WS_ST_TLS_CTX
+  $f60_ncx = CmpLt %ctx_id 0
+  If $f60_ncx
+    $f60_lb = RegionLoad i64x1 24 IDX_TLS_LOOPBACK
+    $f60_vp = CmpEq $f60_lb 1
+    local %vpeer = 23
+    %vpeer = 1
+    If $f60_vp
+      %vpeer = 0
+    End
+    %ctx_id = Call tls::ctx_client_new(%vpeer)
+    $f60_cxe = CmpLt %ctx_id 0
+    If $f60_cxe
+      _ = Call 54(1006, 0)
+      Return ZCA_ERR_TLS
+    End
+    RegionStore i64x1 26 WS_ST_TLS_CTX %ctx_id
+  End
+  # Copy host into tls.str[0..hlen)
+  %i = 0
+  Block
+    Loop
+      $f60_l3 = CmpLt %i %hlen
+      $f60_d3 = MaskNot $f60_l3
+      BrIf $f60_d3 1
+      $f60_s3 = Add W_OFF_HOST %i
+      $f60_b3 = RegionLoad u8x1 25 $f60_s3
+      RegionStore u8x1 9 %i $f60_b3
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %sess = Call tls::session_new(%ctx_id, 0, 0, %hlen)
+  $f60_sse = CmpLt %sess 0
+  If $f60_sse
+    _ = Call 54(1006, 0)
+    Return ZCA_ERR_TLS
+  End
+  RegionStore i64x1 26 WS_ST_TLS_SLOT %sess
+  # Drive TLS handshake loop
+  Block
+    Loop
+      %hs = Call tls::handshake_step(%sess)
+      $f60_dr = Call 50(%fd, %sess)
+      $f60_de = CmpLt $f60_dr 0
+      If $f60_de
+        _ = Call 54(1006, 0)
+        Return ZCA_ERR_TLS
+      End
+      $f60_hd = CmpEq %hs 1
+      If $f60_hd
+        Br 2
+      End
+      $f60_he = CmpLt %hs 0
+      If $f60_he
+        _ = Call 54(1006, 0)
+        Return ZCA_ERR_TLS
+      End
+      $f60_prv = Call 44(%fd, POLLIN, 10000)
+      $f60_pok = CmpGt $f60_prv 0
+      $f60_pnk = MaskNot $f60_pok
+      If $f60_pnk
+        _ = Call 54(1006, 0)
+        Return ZCA_ERR_TLS
+      End
+      $f60_cb = FfiBuf 7 ptr_mut 0 16384
+      $f60_rn = FfiCall 6 %fd $f60_cb 16384
+      $f60_re = CmpLt $f60_rn 1
+      If $f60_re
+        _ = Call 54(1006, 0)
+        Return ZCA_ERR_TLS
+      End
+      $f60_fd = Call tls::feed_ciphertext(%sess, 0, $f60_rn)
+      $f60_fde = CmpLt $f60_fd 0
+      If $f60_fde
+        _ = Call 54(1006, 0)
+        Return ZCA_ERR_TLS
+      End
+      Br 0
+    End
+  End
+End
+
+# Build RFC 6455 WebSocket Upgrade request via httpc::req_ws_upgrade
+# 1. Generate 16B nonce -> base64 (24 chars)
+%i = 0
+Block
+  Loop
+    $f60_l4 = CmpLt %i 4
+    $f60_d4 = MaskNot $f60_l4
+    BrIf $f60_d4 1
+    $f60_rk = Call 45()
+    $f60_nb0 = BitAnd $f60_rk MASK_8
+    $f60_sh1 = ShrU $f60_rk 8
+    $f60_nb1 = BitAnd $f60_sh1 MASK_8
+    $f60_sh2 = ShrU $f60_rk 16
+    $f60_nb2 = BitAnd $f60_sh2 MASK_8
+    $f60_sh3 = ShrU $f60_rk 24
+    $f60_nb3 = BitAnd $f60_sh3 MASK_8
+    $f60_o = Mul %i 4
+    $f60_u0 = Cast u8x1 $f60_nb0
+    $f60_u1b = Cast u8x1 $f60_nb1
+    $f60_u2 = Cast u8x1 $f60_nb2
+    $f60_u3 = Cast u8x1 $f60_nb3
+    RegionStore u8x1 0 $f60_o $f60_u0
+    $f60_o1b = Add $f60_o 1
+    $f60_o2b = Add $f60_o 2
+    $f60_o3b = Add $f60_o 3
+    RegionStore u8x1 0 $f60_o1b $f60_u1b
+    RegionStore u8x1 0 $f60_o2b $f60_u2
+    RegionStore u8x1 0 $f60_o3b $f60_u3
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_klen = Call base64::encode(0, 16, 0)
+# Place path at httpc.scratch[0..), host[:port] at [8192..), ws-key at [10240..)
+%i = 0
+Block
+  Loop
+    $f60_l5 = CmpLt %i %path_len
+    $f60_d5 = MaskNot $f60_l5
+    BrIf $f60_d5 1
+    $f60_s5 = Add W_OFF_PATH %i
+    $f60_b5 = RegionLoad u8x1 25 $f60_s5
+    RegionStore u8x1 13 %i $f60_b5
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f60_l6 = CmpLt %i %hlen
+    $f60_d6 = MaskNot $f60_l6
+    BrIf $f60_d6 1
+    $f60_s6 = Add W_OFF_HOST %i
+    $f60_b6 = RegionLoad u8x1 25 $f60_s6
+    $f60_p6 = Add 8192 %i
+    RegionStore u8x1 13 $f60_p6 $f60_b6
+    %i = Add %i 1
+    Br 0
+  End
+End
+local %hh_len = 24
+%hh_len = %hlen
+# Append :port to Host header if non-default
+$f60_hcol = Add 8192 %hh_len
+$f60_colu = Cast u8x1 58
+RegionStore u8x1 13 $f60_hcol $f60_colu
+%hh_len = Add %hh_len 1
+%i = 0
+Block
+  Loop
+    $f60_l6b = CmpLt %i %plen
+    $f60_d6b = MaskNot $f60_l6b
+    BrIf $f60_d6b 1
+    $f60_s6b = Add W_OFF_PORT %i
+    $f60_b6b = RegionLoad u8x1 25 $f60_s6b
+    $f60_p6b = Add 8192 %hh_len
+    RegionStore u8x1 13 $f60_p6b $f60_b6b
+    %hh_len = Add %hh_len 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+%i = 0
+Block
+  Loop
+    $f60_l7 = CmpLt %i $f60_klen
+    $f60_d7 = MaskNot $f60_l7
+    BrIf $f60_d7 1
+    $f60_b7 = RegionLoad u8x1 1 %i
+    $f60_p7 = Add 10240 %i
+    RegionStore u8x1 13 $f60_p7 $f60_b7
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_pspan = Call httpc::span(0, %path_len)
+$f60_hspan = Call httpc::span(8192, %hh_len)
+$f60_kspan = Call httpc::span(10240, $f60_klen)
+%wlen = Call httpc::req_ws_upgrade($f60_pspan, $f60_hspan, $f60_kspan)
+$f60_we = CmpLt %wlen 4
+If $f60_we
+  _ = Call 54(1006, 0)
+  Return ZCA_ERR_HTTP
+End
+
+# Copy base upgrade request minus trailing "\r\n" into zcaws.ev[W_OFF_EV_STAGE..]
+$f60_base_len = Sub %wlen 2
+%i = 0
+Block
+  Loop
+    $f60_l8 = CmpLt %i $f60_base_len
+    $f60_d8 = MaskNot $f60_l8
+    BrIf $f60_d8 1
+    $f60_b8 = RegionLoad u8x1 10 %i
+    $f60_p8 = Add W_OFF_EV_STAGE %i
+    RegionStore u8x1 25 $f60_p8 $f60_b8
+    %i = Add %i 1
+    Br 0
+  End
+End
+%tx_pos = Add W_OFF_EV_STAGE $f60_base_len
+# Append Origin: https://chat.zalo.me
+%tx_pos = Call 46(S_HDR_ORIGIN.off, S_HDR_ORIGIN.len, %tx_pos)
+# Append User-Agent header if set
+%ua_len = Call zcactx::get_field(FLD_UA, CTX_SCRATCH)
+$f60_hua = CmpGt %ua_len 0
+If $f60_hua
+  %tx_pos = Call 46(S_HDR_UA.off, S_HDR_UA.len, %tx_pos)
+  %i = 0
+  Block
+    Loop
+      $f60_l9 = CmpLt %i %ua_len
+      $f60_d9 = MaskNot $f60_l9
+      BrIf $f60_d9 1
+      $f60_s9 = Add CTX_SCRATCH %i
+      $f60_b9 = RegionLoad u8x1 23 $f60_s9
+      $f60_i9 = Cast $f60_b9
+      $f60_q9a = CmpEq $f60_i9 10
+      $f60_q9b = CmpEq $f60_i9 13
+      $f60_q9o = MaskOr $f60_q9a $f60_q9b
+      $f60_ok9 = MaskNot $f60_q9o
+      If $f60_ok9
+        RegionStore u8x1 25 %tx_pos $f60_b9
+        %tx_pos = Add %tx_pos 1
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %tx_pos = Call 46(S_CRLF.off, S_CRLF.len, %tx_pos)
+End
+# Append Cookie header from zcactx::cookie_build_header("chat.zalo.me", "/", ...)
+%i = 0
+Block
+  Loop
+    $f60_lc1 = CmpLt %i S_CHAT_HOST.len
+    $f60_dc1 = MaskNot $f60_lc1
+    BrIf $f60_dc1 1
+    $f60_sc1 = Add S_CHAT_HOST.off %i
+    $f60_bc1 = ConstDataLoad u8x1 0 $f60_sc1
+    $f60_pc1 = Add CTX_SCRATCH %i
+    RegionStore u8x1 23 $f60_pc1 $f60_bc1
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_slp = Add CTX_SCRATCH 64
+$f60_slb = Cast u8x1 47
+RegionStore u8x1 23 $f60_slp $f60_slb
+$f60_chsp = Call 42(CTX_SCRATCH, S_CHAT_HOST.len)
+$f60_cpsp = Call 42($f60_slp, 1)
+$f60_cdst = Add CTX_SCRATCH 128
+%ck_len = Call zcactx::cookie_build_header($f60_chsp, $f60_cpsp, $f60_cdst)
+$f60_hck = CmpGt %ck_len 0
+If $f60_hck
+  %tx_pos = Call 46(S_HDR_COOKIE.off, S_HDR_COOKIE.len, %tx_pos)
+  %i = 0
+  Block
+    Loop
+      $f60_l10 = CmpLt %i %ck_len
+      $f60_d10 = MaskNot $f60_l10
+      BrIf $f60_d10 1
+      $f60_s10 = Add $f60_cdst %i
+      $f60_b10 = RegionLoad u8x1 23 $f60_s10
+      $f60_i10 = Cast $f60_b10
+      $f60_q10a = CmpEq $f60_i10 10
+      $f60_q10b = CmpEq $f60_i10 13
+      $f60_q10o = MaskOr $f60_q10a $f60_q10b
+      $f60_ok10 = MaskNot $f60_q10o
+      If $f60_ok10
+        RegionStore u8x1 25 %tx_pos $f60_b10
+        %tx_pos = Add %tx_pos 1
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %tx_pos = Call 46(S_CRLF.off, S_CRLF.len, %tx_pos)
+End
+# Append Cache-Control / Pragma and final CRLF
+%tx_pos = Call 46(S_HDR_CACHE.off, S_HDR_CACHE.len, %tx_pos)
+$f60_txlen = Sub %tx_pos W_OFF_EV_STAGE
+
+# Transmit HTTP Upgrade request and zero transient cookie bytes
+$f60_sr = Call 51(W_OFF_EV_STAGE, $f60_txlen)
+%i = 0
+Block
+  Loop
+    $f60_lz = CmpLt %i $f60_txlen
+    $f60_dz = MaskNot $f60_lz
+    BrIf $f60_dz 1
+    $f60_pz = Add W_OFF_EV_STAGE %i
+    RegionStore u8x1 25 $f60_pz $f60_z0
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f60_sre = CmpLt $f60_sr 0
+If $f60_sre
+  _ = Call 54(1006, 0)
+  Return $f60_sr
+End
+
+# Read HTTP 101 Switching Protocols response using httpc::resp_parse(rx_tot, 1)
+_ = Call httpc::resp_reset()
+%rx_tot = 0
+%consumed = 0
+Block
+  Loop
+    $f60_rn2 = Call 53(16384, 10000)
+    $f60_re2 = CmpLt $f60_rn2 1
+    If $f60_re2
+      _ = Call 54(1006, 0)
+      Return ZCA_ERR_HTTP
+    End
+    # Ensure httpc.rx capacity
+    $f60_need2 = Add %rx_tot $f60_rn2
+    $f60_hrl = RegionLen 11
+    $f60_hsm = CmpLt $f60_hrl $f60_need2
+    If $f60_hsm
+      $f60_hdl = Sub $f60_need2 $f60_hrl
+      _ = RegionGrow 11 $f60_hdl
+    End
+    %i = 0
+    Block
+      Loop
+        $f60_l11 = CmpLt %i $f60_rn2
+        $f60_d11 = MaskNot $f60_l11
+        BrIf $f60_d11 1
+        $f60_s11 = Add W_OFF_IO_BUF %i
+        $f60_b11 = RegionLoad u8x1 25 $f60_s11
+        $f60_p11 = Add %rx_tot %i
+        RegionStore u8x1 11 $f60_p11 $f60_b11
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    %rx_tot = Add %rx_tot $f60_rn2
+    %consumed = Call httpc::resp_parse(%rx_tot, 1)
+    $f60_pe3 = CmpLt %consumed 0
+    If $f60_pe3
+      _ = Call 54(1006, 0)
+      Return ZCA_ERR_HTTP
+    End
+    $f60_pd3 = CmpGt %consumed 0
+    If $f60_pd3
+      Br 2
+    End
+    $f60_hb = CmpGt %rx_tot 65536
+    If $f60_hb
+      _ = Call 54(1006, 0)
+      Return ZCA_ERR_HTTP
+    End
+    Br 0
+  End
+End
+
+$f60_st = Call httpc::resp_status()
+$f60_e101 = CmpEq $f60_st 101
+$f60_n101 = MaskNot $f60_e101
+If $f60_n101
+  _ = Call 54(1006, 0)
+  Return ZCA_ERR_HTTP
+End
+
+# Preserve any coalesced WS frame bytes received right after \r\n\r\n into ws.rx
+%left = Sub %rx_tot %consumed
+$f60_hlf = CmpGt %left 0
+If $f60_hlf
+  $f60_wrl = RegionLen 15
+  $f60_wsm = CmpLt $f60_wrl %left
+  If $f60_wsm
+    $f60_wdl = Sub %left $f60_wrl
+    _ = RegionGrow 15 $f60_wdl
+  End
+  %i = 0
+  Block
+    Loop
+      $f60_l12 = CmpLt %i %left
+      $f60_d12 = MaskNot $f60_l12
+      BrIf $f60_d12 1
+      $f60_s12 = Add %consumed %i
+      $f60_b12 = RegionLoad u8x1 11 $f60_s12
+      RegionStore u8x1 15 %i $f60_b12
+      %i = Add %i 1
+      Br 0
+    End
+  End
+End
+
+$f60_ns = SysClockGettime 1
+$f60_ms = Div $f60_ns 1000000
+RegionStore i64x1 26 WS_ST_CONNECTED 1
+RegionStore i64x1 26 WS_ST_CLOSE_CODE 0
+RegionStore i64x1 26 WS_ST_RX_LEN %left
+RegionStore i64x1 26 WS_ST_LAST_PING $f60_ms
+RegionStore i64x1 26 WS_ST_HAS_KEY 0
+End %fd
+
+# ============================================================================
+# EXPORT func 61: zcaws::get_fd() -> sock_fd
+# ============================================================================
+Func zcaws::get_fd
+$f61_sl = RegionLen 26
+$f61_ss = CmpLt $f61_sl ZCAWS_STATE_WORDS
+If $f61_ss
+  Return -1
+End
+$f61_fd = RegionLoad i64x1 26 WS_ST_SOCK_FD
+End $f61_fd
+
+# ============================================================================
+# EXPORT func 62: zcaws::poll_step(timeout_ms, out_off) -> ev_json_len | 0 | <0
+# ============================================================================
+Func zcaws::poll_step
+local %tms = 0
+local %out_off = 1
+local %conn = 2
+local %fd = 3
+local %rx_len = 4
+local %consumed = 5
+local %rem = 6
+local %i = 7
+local %op = 8
+local %plen = 9
+local %now_ms = 10
+local %last_p = 11
+local %pint = 12
+local %rn = 13
+
+$f62_o1 = CmpLt %out_off 0
+$f62_o2 = CmpGt %out_off W_CALLER_LIMIT
+$f62_ob = MaskOr $f62_o1 $f62_o2
+If $f62_ob
+  Return ZCA_ERR_INVALID_ARG
+End
+%conn = RegionLoad i64x1 26 WS_ST_CONNECTED
+%fd = RegionLoad i64x1 26 WS_ST_SOCK_FD
+$f62_nc1 = CmpEq %conn 0
+$f62_nc2 = CmpLt %fd 0
+$f62_nc = MaskOr $f62_nc1 $f62_nc2
+If $f62_nc
+  Return ZCA_ERR_WS_CLOSED
+End
+
+# 1. Periodic Zalo binary heartbeat ping: [1, 2, 0, 1, {"eventId":<unix_ms>}]
+$f62_ns = SysClockGettime 1
+%now_ms = Div $f62_ns 1000000
+%last_p = RegionLoad i64x1 26 WS_ST_LAST_PING
+%pint = RegionLoad i64x1 26 WS_ST_PING_MS
+$f62_el = Sub %now_ms %last_p
+$f62_dp1 = CmpGt %pint 0
+$f62_dp2 = CmpLt $f62_el %pint
+$f62_dp3 = MaskNot $f62_dp2
+$f62_dp = MaskAnd $f62_dp1 $f62_dp3
+If $f62_dp
+  $f62_un = SysClockGettime 0
+  $f62_ums = Div $f62_un 1000000
+  $f62_p1 = Call 46(S_PING_P1.off, S_PING_P1.len, W_OFF_EV_STAGE)
+  $f62_p2 = Call 48($f62_ums, $f62_p1)
+  $f62_p3 = Call 46(S_PING_P2.off, S_PING_P2.len, $f62_p2)
+  $f62_pl = Sub $f62_p3 W_OFF_EV_STAGE
+  $f62_ps = Call 56(2, 1, W_OFF_EV_STAGE, $f62_pl)
+  $f62_pe = CmpLt $f62_ps 0
+  If $f62_pe
+    $f62_cl0 = Call 55(1006, %out_off)
+    Return $f62_cl0
+  End
+  RegionStore i64x1 26 WS_ST_LAST_PING %now_ms
+End
+
+# 2. Try decoding a complete frame already buffered in ws.rx; else read from socket
+%rx_len = RegionLoad i64x1 26 WS_ST_RX_LEN
+%consumed = 0
+$f62_hr = CmpGt %rx_len 0
+If $f62_hr
+  %consumed = Call ws::decode_frame(0, %rx_len, 1)
+End
+$f62_dc0 = CmpLt %consumed 0
+If $f62_dc0
+  $f62_cl1 = Call 55(1006, %out_off)
+  Return $f62_cl1
+End
+$f62_nm = CmpEq %consumed 0
+If $f62_nm
+  %rn = Call 53(W_IO_CHUNK, %tms)
+  $f62_rz = CmpEq %rn 0
+  If $f62_rz
+    Return 0
+  End
+  $f62_re = CmpLt %rn 0
+  If $f62_re
+    $f62_cl2 = Call 55(1006, %out_off)
+    Return $f62_cl2
+  End
+  # Append received bytes to ws.rx[rx_len..+rn)
+  $f62_need = Add %rx_len %rn
+  $f62_wrl = RegionLen 15
+  $f62_wsm = CmpLt $f62_wrl $f62_need
+  If $f62_wsm
+    $f62_wdl = Sub $f62_need $f62_wrl
+    _ = RegionGrow 15 $f62_wdl
+  End
+  %i = 0
+  Block
+    Loop
+      $f62_l1 = CmpLt %i %rn
+      $f62_d1 = MaskNot $f62_l1
+      BrIf $f62_d1 1
+      $f62_s1 = Add W_OFF_IO_BUF %i
+      $f62_b1 = RegionLoad u8x1 25 $f62_s1
+      $f62_p1d = Add %rx_len %i
+      RegionStore u8x1 15 $f62_p1d $f62_b1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %rx_len = Add %rx_len %rn
+  RegionStore i64x1 26 WS_ST_RX_LEN %rx_len
+  %consumed = Call ws::decode_frame(0, %rx_len, 1)
+  $f62_dc1 = CmpLt %consumed 0
+  If $f62_dc1
+    $f62_cl3 = Call 55(1006, %out_off)
+    Return $f62_cl3
+  End
+  $f62_nm2 = CmpEq %consumed 0
+  If $f62_nm2
+    Return 0
+  End
+End
+
+# 3. Compact remaining undecoded bytes in ws.rx
+%rem = Sub %rx_len %consumed
+%i = 0
+Block
+  Loop
+    $f62_l2 = CmpLt %i %rem
+    $f62_d2 = MaskNot $f62_l2
+    BrIf $f62_d2 1
+    $f62_s2 = Add %consumed %i
+    $f62_b2 = RegionLoad u8x1 15 $f62_s2
+    RegionStore u8x1 15 %i $f62_b2
+    %i = Add %i 1
+    Br 0
+  End
+End
+RegionStore i64x1 26 WS_ST_RX_LEN %rem
+
+# 4. Dispatch RFC 6455 opcode
+%op = Call ws::frame_opcode()
+%plen = Call ws::frame_payload_len()
+
+# RFC 6455 PING -> reply PONG echoing exact payload
+$f62_ipg = CmpEq %op WS_OP_PING
+If $f62_ipg
+  _ = Call 52(WS_HDR_PONG_MASK, 0, %plen)
+  Return 0
+End
+
+# RFC 6455 PONG -> ignore
+$f62_ipo = CmpEq %op WS_OP_PONG
+If $f62_ipo
+  Return 0
+End
+
+# RFC 6455 CLOSE -> echo CLOSE, map code (1000/1006/3000/3003), return -14
+$f62_icl = CmpEq %op WS_OP_CLOSE
+If $f62_icl
+  $f62_cc = Call ws::frame_close_code()
+  local %code = 14
+  %code = $f62_cc
+  $f62_cneg = CmpLt %code 1000
+  If $f62_cneg
+    %code = 1000
+  End
+  _ = Call 54(%code, 1)
+  $f62_cr = Call 55(%code, %out_off)
+  Return $f62_cr
+End
+
+# Data frame (BINARY=2, TEXT=1, CONT=0) -> decode Zalo binary envelope
+$f62_ev = Call 58(%plen, %out_off)
+End $f62_ev
+
+# ============================================================================
+# EXPORT func 63: zcaws::request_old_messages(thread_type, req_id_span) -> 0 | <0
+# thread_type: 0=User (cmd=510), !=0=Group (cmd=511), sub_cmd=1
+# ============================================================================
+Func zcaws::request_old_messages
+local %ttype = 0
+local %rspan = 1
+local %cmd = 2
+local %pos = 3
+local %roff = 4
+local %rlen = 5
+local %seq = 6
+local %jlen = 7
+$f63_conn = RegionLoad i64x1 26 WS_ST_CONNECTED
+$f63_nc = CmpEq $f63_conn 0
+If $f63_nc
+  Return ZCA_ERR_WS_CLOSED
+End
+%cmd = 510
+$f63_z = CmpEq %ttype 0
+$f63_grp = MaskNot $f63_z
+If $f63_grp
+  %cmd = 511
+End
+%pos = Call 46(S_OLD_P1.off, S_OLD_P1.len, W_OFF_EV_STAGE)
+%roff = ShrU %rspan 32
+%rlen = BitAnd %rspan MASK_32
+$f63_hr = CmpGt %rlen 0
+If $f63_hr
+  %pos = Call 47(%roff, %rlen, %pos)
+Else
+  %seq = RegionLoad i64x1 26 WS_ST_REQ_SEQ
+  %seq = Add %seq 1
+  RegionStore i64x1 26 WS_ST_REQ_SEQ %seq
+  %pos = Call 46(S_OLD_REQ_PFX.off, S_OLD_REQ_PFX.len, %pos)
+  %pos = Call 48(%seq, %pos)
+End
+%pos = Call 46(S_OLD_P2.off, S_OLD_P2.len, %pos)
+%jlen = Sub %pos W_OFF_EV_STAGE
+$f63_rc = Call 56(%cmd, 1, W_OFF_EV_STAGE, %jlen)
+End $f63_rc
+
+# ============================================================================
+# EXPORT func 64: zcaws::request_old_reactions(thread_type, req_id_span) -> 0 | <0
+# thread_type: 0=User (cmd=610), !=0=Group (cmd=611), sub_cmd=1
+# ============================================================================
+Func zcaws::request_old_reactions
+local %ttype = 0
+local %rspan = 1
+local %cmd = 2
+local %pos = 3
+local %roff = 4
+local %rlen = 5
+local %seq = 6
+local %jlen = 7
+$f64_conn = RegionLoad i64x1 26 WS_ST_CONNECTED
+$f64_nc = CmpEq $f64_conn 0
+If $f64_nc
+  Return ZCA_ERR_WS_CLOSED
+End
+%cmd = 610
+$f64_z = CmpEq %ttype 0
+$f64_grp = MaskNot $f64_z
+If $f64_grp
+  %cmd = 611
+End
+%pos = Call 46(S_OLD_P1.off, S_OLD_P1.len, W_OFF_EV_STAGE)
+%roff = ShrU %rspan 32
+%rlen = BitAnd %rspan MASK_32
+$f64_hr = CmpGt %rlen 0
+If $f64_hr
+  %pos = Call 47(%roff, %rlen, %pos)
+Else
+  %seq = RegionLoad i64x1 26 WS_ST_REQ_SEQ
+  %seq = Add %seq 1
+  RegionStore i64x1 26 WS_ST_REQ_SEQ %seq
+  %pos = Call 46(S_OLD_REQ_PFX.off, S_OLD_REQ_PFX.len, %pos)
+  %pos = Call 48(%seq, %pos)
+End
+%pos = Call 46(S_OLD_P2.off, S_OLD_P2.len, %pos)
+%jlen = Sub %pos W_OFF_EV_STAGE
+$f64_rc = Call 56(%cmd, 1, W_OFF_EV_STAGE, %jlen)
+End $f64_rc
+
+# ============================================================================
+# EXPORT func 65: zcaws::disconnect(close_code) -> 0
+# ============================================================================
+Func zcaws::disconnect
+local %code = 0
+$f65_lt = CmpLt %code 1000
+If $f65_lt
+  %code = 1000
+End
+$f65_sl = RegionLen 26
+$f65_ss = CmpLt $f65_sl ZCAWS_STATE_WORDS
+If $f65_ss
+  Return 0
+End
+_ = Call 54(%code, 1)
+End 0
+
+output $fn_ws_init

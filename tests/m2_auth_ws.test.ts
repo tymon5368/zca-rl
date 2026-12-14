@@ -1,0 +1,805 @@
+import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { spawnSync } from "node:child_process";
+import { createCipheriv, randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+
+const REPO_ROOT = resolve(import.meta.dir, "..");
+let tmpDir = "";
+let harnessBin = "";
+
+function findRulBin(): string {
+  if (process.env.RUL_BIN && existsSync(process.env.RUL_BIN)) {
+    return process.env.RUL_BIN;
+  }
+  const which = spawnSync("which", ["rul"], { encoding: "utf8" });
+  if (which.status === 0 && which.stdout.trim()) {
+    return which.stdout.trim();
+  }
+  const cargoBin = join(homedir(), ".cargo", "bin", "rul");
+  if (existsSync(cargoBin)) return cargoBin;
+  throw new Error("rul toolchain binary not found; set RUL_BIN");
+}
+
+function findStdlibDir(): string {
+  const candidates = [
+    process.env.RUL_STDLIB_DIR,
+    resolve(REPO_ROOT, "..", "rul", "stdlib"),
+    join(homedir(), "Project", "rul", "stdlib"),
+  ].filter((p): p is string => Boolean(p));
+  for (const dir of candidates) {
+    if (existsSync(join(dir, "ws_frame.rls")) && existsSync(join(dir, "tls.rls"))) {
+      return dir;
+    }
+  }
+  throw new Error("Rul stdlib directory not found; set RUL_STDLIB_DIR");
+}
+
+async function runHarness(args: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
+  const proc = Bun.spawn([harnessBin, ...args], {
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const [stdout, stderr, status] = await Promise.all([
+    new Response(proc.stdout).text(),
+    new Response(proc.stderr).text(),
+    proc.exited,
+  ]);
+  return { status, stdout, stderr };
+}
+
+function encodeZaloFrame(version: number, cmd: number, subCmd: number, payload: unknown): Buffer {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  const hdr = Buffer.alloc(4);
+  hdr[0] = version & 0xff;
+  hdr[1] = cmd & 0xff;
+  hdr[2] = (cmd >> 8) & 0xff;
+  hdr[3] = subCmd & 0xff;
+  return Buffer.concat([hdr, body]);
+}
+
+function decodeZaloFrame(buf: Buffer): { version: number; cmd: number; subCmd: number; json: any } {
+  const version = buf[0]!;
+  const cmd = buf[1]! | (buf[2]! << 8);
+  const subCmd = buf[3]!;
+  const json = JSON.parse(buf.subarray(4).toString("utf8"));
+  return { version, cmd, subCmd, json };
+}
+
+function makeEncryptedWsPayload(
+  encType: 0 | 1 | 2 | 3,
+  keyBytes: Buffer,
+  innerObj: unknown,
+  compressGcm = true,
+): { encrypt: number; data: string } {
+  const plainUtf8 = Buffer.from(JSON.stringify(innerObj), "utf8");
+  if (encType === 0) {
+    return { encrypt: 0, data: plainUtf8.toString("utf8") };
+  }
+  if (encType === 1) {
+    const deflated = deflateSync(plainUtf8);
+    return { encrypt: 1, data: deflated.toString("base64") };
+  }
+  if (encType === 2) {
+    const deflated = deflateSync(plainUtf8);
+    const iv = randomBytes(16);
+    const cipher = createCipheriv("aes-256-cbc", keyBytes, iv);
+    const ct = Buffer.concat([cipher.update(deflated), cipher.final()]);
+    const raw = Buffer.concat([iv, ct]).toString("base64");
+    return { encrypt: 2, data: encodeURIComponent(raw) };
+  }
+  // encType === 3: AES-256-GCM with 16-byte IV + 16-byte AAD + ciphertext + 16-byte tag
+  const payload = compressGcm ? deflateSync(plainUtf8) : plainUtf8;
+  const iv = randomBytes(16);
+  const aad = randomBytes(16);
+  const cipher = createCipheriv("aes-256-gcm", keyBytes, iv);
+  cipher.setAAD(aad);
+  const ct = Buffer.concat([cipher.update(payload), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const raw = Buffer.concat([iv, aad, ct, tag]).toString("base64");
+  return { encrypt: 3, data: encodeURIComponent(raw) };
+}
+
+beforeAll(() => {
+  const rul = findRulBin();
+  const stdlib = findStdlibDir();
+  tmpDir = mkdtempSync(join(tmpdir(), "zca-rl-m2-"));
+  const rlPath = join(tmpDir, "m2_harness.rl");
+  harnessBin = join(tmpDir, "m2_harness");
+
+  // Verify M2 modules independently first
+  for (const mod of ["src/zca_auth.rls", "src/zca_ws.rls"]) {
+    const chk = spawnSync(rul, ["check", "--module", join(REPO_ROOT, mod)], { encoding: "utf8" });
+    if (chk.status !== 0) {
+      throw new Error(`rul check --module ${mod} failed:\n${chk.stdout}\n${chk.stderr}`);
+    }
+  }
+
+  // Link stdlib + M1 stub + M2 + harness
+  const linkArgs = [
+    "link",
+    join(stdlib, "base64.rls"),
+    join(stdlib, "json_tape.rls"),
+    join(stdlib, "tls.rls"),
+    join(stdlib, "http_client.rls"),
+    join(stdlib, "ws_frame.rls"),
+    join(REPO_ROOT, "tests/stubs/m1_stub.rls"),
+    join(REPO_ROOT, "src/zca_auth.rls"),
+    join(REPO_ROOT, "src/zca_ws.rls"),
+    join(REPO_ROOT, "tests/stubs/m2_harness.rls"),
+    "-o",
+    rlPath,
+    "--entry",
+    "m2_harness::main",
+  ];
+  const lnk = spawnSync(rul, linkArgs, { encoding: "utf8" });
+  if (lnk.status !== 0) {
+    throw new Error(`rul link failed:\n${lnk.stdout}\n${lnk.stderr}`);
+  }
+  const bld = spawnSync(rul, ["build", rlPath, "-o", harnessBin], { encoding: "utf8" });
+  if (bld.status !== 0) {
+    throw new Error(`rul build failed:\n${bld.stdout}\n${bld.stderr}`);
+  }
+});
+
+afterAll(() => {
+  if (tmpDir) {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rls)", () => {
+  test("QR state machine: Generated -> waiting(8) -> Scanned -> waiting(8) -> Confirmed -> getLoginInfo/getServerInfo", async () => {
+    let scanPolls = 0;
+    let confirmPolls = 0;
+    const seenPaths: string[] = [];
+    const seenCookies: string[] = [];
+    const mockSecret = "MOCK_SESSION_SECRET_KEY_BASE64_VALUE==";
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        seenPaths.push(url.pathname);
+        seenCookies.push(req.headers.get("cookie") ?? "");
+
+        if (url.pathname === "/account") {
+          return new Response(
+            `<html><script src="https://stc-zlogin.zdn.vn/main-2.4.9.js"></script><script>zpw_ver=645</script></html>`,
+            {
+              headers: {
+                "content-type": "text/html",
+                "set-cookie": "zlogin_sid=boot123; Path=/; HttpOnly",
+              },
+            },
+          );
+        }
+        if (url.pathname === "/account/logininfo") {
+          const body = await req.text();
+          expect(body).toContain("v=2.4.9");
+          return Response.json({ error_code: 0, data: {} });
+        }
+        if (url.pathname === "/account/verify-client") {
+          const body = await req.text();
+          expect(body).toContain("type=device");
+          expect(body).toContain("v=2.4.9");
+          return Response.json({ error_code: 0, data: { verified: true } });
+        }
+        if (url.pathname === "/account/authen/qr/generate") {
+          return Response.json({
+            error_code: 0,
+            error_message: "",
+            data: {
+              code: "QR_CODE+TEST/123",
+              image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==",
+              token: "tok_999",
+            },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-scan") {
+          const body = await req.text();
+          expect(body).toContain("code=QR_CODE%2BTEST%2F123");
+          scanPolls++;
+          if (scanPolls === 1) {
+            return Response.json({ error_code: 8, error_message: "waiting" });
+          }
+          return Response.json({
+            error_code: 0,
+            data: {
+              avatar: "https://cdn.example.invalid/avatar.jpg",
+              display_name: "Alice Nguyen",
+            },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-confirm") {
+          const body = await req.text();
+          expect(body).toContain("gAction=CONFIRM_QR");
+          confirmPolls++;
+          if (confirmPolls === 1) {
+            return Response.json({ error_code: 8, error_message: "waiting_confirm" });
+          }
+          return Response.json({ error_code: 0, data: null });
+        }
+        if (url.pathname === "/account/checksession") {
+          return new Response("", {
+            status: 200,
+            headers: { "set-cookie": "zpw_sek=sess_abc_999; Path=/" },
+          });
+        }
+        if (url.pathname === "/api/login/getLoginInfo") {
+          expect(url.searchParams.get("enc_ver")).toBe("v2");
+          expect(url.searchParams.get("signkey")).toBeTruthy();
+          return Response.json({
+            error_code: 0,
+            data: {
+              uid: "9876543210",
+              zpw_enk: mockSecret,
+              zpw_service_map_v3: {
+                chat: ["https://tt-chat1-wpa.chat.zalo.me"],
+              },
+              zpw_ws: ["wss://ws1.example.invalid", "wss://ws2.example.invalid"],
+            },
+          });
+        }
+        if (url.pathname === "/api/login/getServerInfo") {
+          expect(url.searchParams.get("signkey")).toBeTruthy();
+          return Response.json({
+            error_code: 0,
+            data: {
+              setttings: { features: { socket: { ping_interval: 20000 } } },
+            },
+          });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const res = await runHarness(["qr_full", baseUrl]);
+      expect(res.status).toBe(0);
+
+      const lines = res.stdout.trim().split("\n");
+      const startLine = lines.find((l) => l.startsWith("START rc="))!;
+      expect(startLine).toBeTruthy();
+      const startJson = JSON.parse(startLine.replace(/^START rc=\d+ /, ""));
+      expect(startJson.state).toBe("Generated");
+      expect(startJson.code).toBe("QR_CODE+TEST/123");
+      // data:image/png;base64, prefix stripped
+      expect(startJson.imageBase64).toBe("iVBORw0KGgoAAAANSUhEUg==");
+
+      const pollLines = lines.filter((l) => l.startsWith("POLL rc="));
+      expect(pollLines.length).toBe(4);
+      // Poll 1: waiting scan (rc=2)
+      expect(pollLines[0]).toMatch(/^POLL rc=2 /);
+      expect(JSON.parse(pollLines[0]!.replace(/^POLL rc=\d+ /, ""))).toEqual({
+        state: "Generated",
+        waiting: true,
+      });
+      // Poll 2: Scanned (rc=3)
+      expect(pollLines[1]).toMatch(/^POLL rc=3 /);
+      expect(JSON.parse(pollLines[1]!.replace(/^POLL rc=\d+ /, ""))).toEqual({
+        state: "Scanned",
+        avatar: "https://cdn.example.invalid/avatar.jpg",
+        display_name: "Alice Nguyen",
+      });
+      // Poll 3: waiting confirm (rc=3)
+      expect(pollLines[2]).toMatch(/^POLL rc=3 /);
+      expect(JSON.parse(pollLines[2]!.replace(/^POLL rc=\d+ /, "")).waiting).toBe(true);
+      // Poll 4: Confirmed (rc=4)
+      expect(pollLines[3]).toMatch(/^POLL rc=4 /);
+      const confJson = JSON.parse(pollLines[3]!.replace(/^POLL rc=\d+ /, ""));
+      expect(confJson.state).toBe("Confirmed");
+      expect(confJson.uid).toBe("9876543210");
+      expect(confJson.logged_in).toBe(true);
+      expect(confJson.ws_count).toBe(2);
+      expect(confJson.display_name).toBe("Alice Nguyen");
+      // Zero-secret hygiene: never leak secret_key or cookies into output JSON
+      expect(res.stdout).not.toContain(mockSecret);
+      expect(res.stdout).not.toContain("sess_abc_999");
+
+      const ctxLine = lines.find((l) => l.startsWith("CTX "))!;
+      expect(ctxLine).toContain("logged_in=1");
+      expect(ctxLine).toContain("ws_count=2");
+      expect(ctxLine).toContain("has_sk=1");
+      expect(ctxLine).toContain("uid=9876543210");
+      expect(ctxLine).toContain("zpw_ver=645");
+
+      // Cookies propagated from checkSession to getLoginInfo
+      const loginIdx = seenPaths.indexOf("/api/login/getLoginInfo");
+      expect(loginIdx).toBeGreaterThan(0);
+      expect(seenCookies[loginIdx]).toContain("zpw_sek=sess_abc_999");
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("QR Expired (server error_code=-14 and local TTL expiry -> -11)", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/account") return new Response("<html>no-ver</html>");
+        if (url.pathname === "/account/authen/qr/generate") {
+          return Response.json({
+            error_code: 0,
+            data: { code: "EXP_CODE", image: "QUJD" },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-scan") {
+          return Response.json({ error_code: -14, error_message: "QR expired" });
+        }
+        return Response.json({ error_code: 0, data: {} });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      // Server-side expiration
+      const r1 = await runHarness(["qr_full", baseUrl]);
+      expect(r1.status).toBe(0);
+      expect(r1.stdout).toContain('POLL rc=-11 {"state":"Expired"}');
+      expect(r1.stdout).toContain("logged_in=0");
+
+      // Local TTL expiration
+      const r2 = await runHarness(["qr_expired_local", baseUrl]);
+      expect(r2.status).toBe(0);
+      expect(r2.stdout).toContain('POLL rc=-11 {"state":"Expired"}');
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("QR Declined (waiting-confirm error_code=-13 -> -12) and QR Aborted (qr_abort -> -13)", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/account") return new Response("<html></html>");
+        if (url.pathname === "/account/authen/qr/generate") {
+          return Response.json({
+            error_code: 0,
+            data: { code: "DEC_CODE", image: "QUJD" },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-scan") {
+          return Response.json({
+            error_code: 0,
+            data: { avatar: "https://av.test/1", display_name: "Bob" },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-confirm") {
+          return Response.json({ error_code: -13, error_message: "Declined" });
+        }
+        return Response.json({ error_code: 0, data: {} });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const dec = await runHarness(["qr_full", baseUrl]);
+      expect(dec.status).toBe(0);
+      expect(dec.stdout).toContain('POLL rc=-12 {"state":"Declined","code":"DEC_CODE"}');
+      expect(dec.stdout).toContain("logged_in=0");
+
+      const ab = await runHarness(["qr_abort", baseUrl]);
+      expect(ab.status).toBe(0);
+      expect(ab.stdout).toContain('POLL rc=-13 {"state":"Aborted"}');
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("login_cookie restores session and rejects missing cookies (-10)", async () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/login/getLoginInfo") {
+          expect(req.headers.get("cookie")).toContain("zpw_sek=test_cookie_session");
+          return Response.json({
+            error_code: 0,
+            data: {
+              uid: "555000111",
+              zpw_enk: "COOKIE_RESTORED_SECRET_KEY==",
+              zpw_ws: ["wss://ws-a.example.invalid"],
+            },
+          });
+        }
+        if (url.pathname === "/api/login/getServerInfo") {
+          return Response.json({ error_code: 0, data: { settings: {} } });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    });
+
+    try {
+      const baseUrl = `http://127.0.0.1:${server.port}`;
+      const ok = await runHarness(["login_cookie", baseUrl]);
+      expect(ok.status).toBe(0);
+      const line = ok.stdout.split("\n").find((l) => l.startsWith("LOGIN rc="))!;
+      const m = line.match(/^LOGIN rc=(\d+) (.+)$/);
+      expect(m).toBeTruthy();
+      const j = JSON.parse(m![2]!);
+      expect(j.state).toBe("LoggedIn");
+      expect(j.uid).toBe("555000111");
+      expect(j.logged_in).toBe(true);
+      expect(j.ws_count).toBe(1);
+      expect(ok.stdout).toContain("logged_in=1");
+      expect(ok.stdout).toContain("has_sk=1");
+      expect(ok.stdout).not.toContain("COOKIE_RESTORED_SECRET_KEY==");
+
+      const bad = await runHarness(["login_cookie", baseUrl, "nocookie"]);
+      expect(bad.status).toBe(0);
+      expect(bad.stdout).toContain("LOGIN rc=-10");
+      expect(bad.stdout).toContain("logged_in=0");
+    } finally {
+      server.stop(true);
+    }
+  });
+});
+
+describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rls)", () => {
+  test("Binary frames, encrypt_type 0..3 (plain/zlib/AES-CBC/AES-GCM), PING/PONG, heartbeat, old sync & close codes", async () => {
+    const cipherKeyBytes = randomBytes(32);
+    const cipherKeyB64 = cipherKeyBytes.toString("base64");
+    const receivedFrames: Array<{ version: number; cmd: number; subCmd: number; json: any }> = [];
+    let gotRfcPong = false;
+    let upgradeUrl = "";
+    let upgradeOrigin = "";
+    let upgradeCookie = "";
+    let upgradeUa = "";
+
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, srv) {
+        upgradeUrl = req.url;
+        upgradeOrigin = req.headers.get("origin") ?? "";
+        upgradeCookie = req.headers.get("cookie") ?? "";
+        upgradeUa = req.headers.get("user-agent") ?? "";
+        if (srv.upgrade(req)) return undefined as any;
+        return new Response("upgrade required", { status: 426 });
+      },
+      websocket: {
+        open(ws) {
+          // 1. Handshake cipher key (cmd=1, sub_cmd=1)
+          ws.send(encodeZaloFrame(1, 1, 1, { key: cipherKeyB64 }));
+          // 2. RFC 6455 PING (client must auto-reply PONG)
+          ws.ping(Buffer.from("hb_ping_payload"));
+          // 3. encrypt_type=0 (plain): 1-1 message (cmd=501) + undo (cmd=501 deleteMsg)
+          ws.send(
+            encodeZaloFrame(
+              1,
+              501,
+              0,
+              makeEncryptedWsPayload(0, cipherKeyBytes, {
+                data: { msgs: [{ msgId: "m1", content: "hello plain" }] },
+              }),
+            ),
+          );
+          ws.send(
+            encodeZaloFrame(
+              1,
+              501,
+              0,
+              makeEncryptedWsPayload(0, cipherKeyBytes, {
+                data: { msgs: [{ msgId: "m2", content: { deleteMsg: { globalMsgId: "m1" } } }] },
+              }),
+            ),
+          );
+          // 4. encrypt_type=1 (base64 + zlib): group message (cmd=521)
+          ws.send(
+            encodeZaloFrame(
+              1,
+              521,
+              0,
+              makeEncryptedWsPayload(1, cipherKeyBytes, {
+                data: { groupMsgs: [{ msgId: "gm1", content: "hello group zlib" }] },
+              }),
+            ),
+          );
+          // 5. encrypt_type=2 (AES-256-CBC 16B IV + zlib): reaction (cmd=612)
+          ws.send(
+            encodeZaloFrame(
+              1,
+              612,
+              0,
+              makeEncryptedWsPayload(2, cipherKeyBytes, {
+                data: { reacts: [{ msgId: "m1", rIcon: "/-heart" }] },
+              }),
+            ),
+          );
+          // 6. encrypt_type=3 (AES-256-GCM 16B IV + 16B AAD + tag + zlib): typing (cmd=602) & friend (cmd=601)
+          ws.send(
+            encodeZaloFrame(
+              1,
+              602,
+              0,
+              makeEncryptedWsPayload(
+                3,
+                cipherKeyBytes,
+                { data: { actions: [{ act_type: "typing", act: "typing", data: "\"uid\":\"42\"" }] } },
+                true,
+              ),
+            ),
+          );
+          ws.send(
+            encodeZaloFrame(
+              1,
+              601,
+              0,
+              makeEncryptedWsPayload(
+                3,
+                cipherKeyBytes,
+                { data: { controls: [{ content: { act_type: "fr", act: "add", data: { uid: "99" } } }] } },
+                false, // raw UTF-8 after AES-GCM decrypt
+              ),
+            ),
+          );
+          // 7. seen (cmd=502) & delivered (cmd=522)
+          ws.send(
+            encodeZaloFrame(
+              1,
+              502,
+              0,
+              makeEncryptedWsPayload(0, cipherKeyBytes, { seens: [{ idTo: "11", msgId: "m1" }] }),
+            ),
+          );
+          ws.send(
+            encodeZaloFrame(
+              1,
+              522,
+              0,
+              makeEncryptedWsPayload(0, cipherKeyBytes, { delivereds: [{ msgId: "gm1" }] }),
+            ),
+          );
+        },
+        pong(ws, data) {
+          if (Buffer.from(data).toString("utf8") === "hb_ping_payload") {
+            gotRfcPong = true;
+          }
+        },
+        message(ws, msg) {
+          if (msg instanceof Uint8Array || Buffer.isBuffer(msg)) {
+            const f = decodeZaloFrame(Buffer.from(msg));
+            receivedFrames.push(f);
+            // Respond to request_old_messages (510/511) and request_old_reactions (610/611)
+            if (f.cmd === 510 && f.subCmd === 1) {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  510,
+                  1,
+                  makeEncryptedWsPayload(2, cipherKeyBytes, {
+                    data: { msgs: [{ msgId: "old_u1", content: "synced_user" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 511 && f.subCmd === 1) {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  511,
+                  1,
+                  makeEncryptedWsPayload(3, cipherKeyBytes, {
+                    data: { groupMsgs: [{ msgId: "old_g1", content: "synced_group" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 610 && f.subCmd === 1) {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  610,
+                  1,
+                  makeEncryptedWsPayload(1, cipherKeyBytes, {
+                    data: { reacts: [{ msgId: "old_u1", rIcon: "/-strong" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 2 && f.subCmd === 1) {
+              // Once heartbeat binary ping arrives, close normally with 1000
+              ws.close(1000, "done");
+            }
+          }
+        },
+      },
+    });
+
+    try {
+      const wsUrl = `ws://127.0.0.1:${server.port}/ws`;
+      const res = await runHarness(["ws_session", wsUrl]);
+      expect(res.status).toBe(0);
+
+      // Verify WebSocket upgrade query & headers
+      expect(upgradeUrl).toContain("zpw_ver=645");
+      expect(upgradeUrl).toContain("zpw_type=30");
+      expect(upgradeUrl).toContain("t=");
+      expect(upgradeOrigin).toBe("https://chat.zalo.me");
+      expect(upgradeUa).toBe("zca-rl-test/1.0");
+      expect(upgradeCookie).toContain("zpw_sek=test_cookie_session");
+
+      // Verify RFC 6455 PONG & Zalo binary heartbeat ping + old sync frames
+      expect(gotRfcPong).toBe(true);
+      expect(receivedFrames.some((f) => f.cmd === 2 && f.subCmd === 1 && typeof f.json.eventId === "number")).toBe(true);
+      expect(receivedFrames.some((f) => f.cmd === 510 && f.subCmd === 1 && f.json.req_id === "req_1")).toBe(true);
+      expect(
+        receivedFrames.some((f) => f.cmd === 511 && f.subCmd === 1 && f.json.req_id === "custom_grp_req_42"),
+      ).toBe(true);
+      expect(receivedFrames.some((f) => f.cmd === 610 && f.subCmd === 1)).toBe(true);
+      expect(receivedFrames.some((f) => f.cmd === 611 && f.subCmd === 1)).toBe(true);
+
+      // Parse all emitted normalized events
+      const events = res.stdout
+        .split("\n")
+        .filter((l) => l.startsWith("EV "))
+        .map((l) => JSON.parse(l.slice(3)));
+
+      expect(events.some((e) => e.type === "cipher_key" && e.ready === true)).toBe(true);
+      // Zero-secret: cipher key is never echoed into output events
+      expect(res.stdout).not.toContain(cipherKeyB64);
+
+      expect(events.some((e) => e.type === "message" && e.cmd === 501 && e.data.msgs?.[0]?.content === "hello plain")).toBe(true);
+      expect(events.some((e) => e.type === "undo" && e.cmd === 501)).toBe(true);
+      expect(events.some((e) => e.type === "group_message" && e.cmd === 521 && e.data.groupMsgs?.[0]?.content === "hello group zlib")).toBe(true);
+      expect(events.some((e) => e.type === "reaction" && e.cmd === 612 && e.data.reacts?.[0]?.rIcon === "/-heart")).toBe(true);
+      expect(events.some((e) => e.type === "typing" && e.cmd === 602)).toBe(true);
+      expect(events.some((e) => e.type === "friend" && e.cmd === 601)).toBe(true);
+      expect(events.some((e) => e.type === "seen" && e.cmd === 502)).toBe(true);
+      expect(events.some((e) => e.type === "delivered" && e.cmd === 522)).toBe(true);
+      expect(events.some((e) => e.type === "old_messages" && e.cmd === 510 && e.data.msgs?.[0]?.msgId === "old_u1")).toBe(true);
+      expect(events.some((e) => e.type === "old_messages" && e.cmd === 511 && e.data.groupMsgs?.[0]?.msgId === "old_g1")).toBe(true);
+      expect(events.some((e) => e.type === "old_reactions" && e.cmd === 610)).toBe(true);
+
+      // Normal close 1000
+      expect(res.stdout).toContain('CLOSED code=1000 retry=0 {"type":"closed","code":1000,"reason":"normal","retryable":false,"rotate":false}');
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("Endpoint rotation on 3003, retry on 1006 EOF, and fatal stop on 3000 duplicate connection", async () => {
+    const visits: string[] = [];
+    let s1Count = 0;
+
+    // Server 1: first connection -> closes with 3003 (kick/rotate); second connection -> sends binary cmd=3000 duplicate!
+    const srv1 = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, srv) {
+        if (srv.upgrade(req)) return undefined as any;
+        return new Response("upgrade", { status: 426 });
+      },
+      websocket: {
+        open(ws) {
+          s1Count++;
+          visits.push(`srv1#${s1Count}`);
+          if (s1Count === 1) {
+            ws.close(3003, "server_restart");
+          } else {
+            ws.send(encodeZaloFrame(1, 3000, 0, { reason: "duplicate" }));
+          }
+        },
+        message() {},
+      },
+    });
+
+    // Server 2: abruptly terminates socket (1006 abnormal drop) to trigger retry back to srv1
+    const srv2 = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, srv) {
+        if (srv.upgrade(req)) return undefined as any;
+        return new Response("upgrade", { status: 426 });
+      },
+      websocket: {
+        open(ws) {
+          visits.push("srv2#1");
+          setTimeout(() => ws.terminate(), 15);
+        },
+        message() {},
+      },
+    });
+
+    try {
+      const res = await runHarness([
+        "ws_session",
+        `ws://127.0.0.1:${srv1.port}/ep1`,
+        `ws://127.0.0.1:${srv2.port}/ep2`,
+      ]);
+      expect(res.status).toBe(0);
+      expect(visits).toEqual(["srv1#1", "srv2#1", "srv1#2"]);
+      expect(res.stdout).toContain('CLOSED code=3003 retry=1 {"type":"closed","code":3003,"reason":"kick","retryable":true,"rotate":true}');
+      expect(res.stdout).toContain('CLOSED code=1006 retry=2 {"type":"closed","code":1006,"reason":"abnormal","retryable":true,"rotate":false}');
+      expect(res.stdout).toContain('CLOSED code=3000 retry=2 {"type":"closed","code":3000,"reason":"duplicate","retryable":false,"rotate":false}');
+    } finally {
+      srv1.stop(true);
+      srv2.stop(true);
+    }
+  });
+
+  test("Real TLS wss://127.0.0.1 over OpenSSL 3 Memory BIOs (stdlib/tls.rls) + security gate for plaintext ws://", async () => {
+    // 1. Plaintext ws:// rejected with ZCA_ERR_TLS (-7) when loopback flag is 0
+    const blocked = await runHarness(["ws_session", "ws://127.0.0.1:1/ws", "", "no_loopback_flag"]);
+    expect(blocked.status).toBe(0);
+    expect(blocked.stdout).toContain("CONNECT rc=-7");
+
+    // 2. Non-loopback ws:// rejected even when loopback flag is 1
+    const nonLoop = await runHarness(["ws_session", "ws://example.invalid:80/ws"]);
+    expect(nonLoop.status).toBe(0);
+    expect(nonLoop.stdout).toContain("CONNECT rc=-7");
+
+    // 3. Real TLS wss://127.0.0.1:<port> handshake + encrypted event round-trip
+    const keyPath = join(tmpDir, "tls.key");
+    const certPath = join(tmpDir, "tls.crt");
+    const gen = spawnSync(
+      "openssl",
+      [
+        "req",
+        "-x509",
+        "-newkey",
+        "rsa:2048",
+        "-keyout",
+        keyPath,
+        "-out",
+        certPath,
+        "-days",
+        "1",
+        "-nodes",
+        "-subj",
+        "/CN=127.0.0.1",
+      ],
+      { encoding: "utf8" },
+    );
+    expect(gen.status).toBe(0);
+
+    const cipherKeyBytes = randomBytes(32);
+    const cipherKeyB64 = cipherKeyBytes.toString("base64");
+
+    const tlsSrv = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      tls: {
+        key: readFileSync(keyPath),
+        cert: readFileSync(certPath),
+      },
+      fetch(req, srv) {
+        if (srv.upgrade(req)) return undefined as any;
+        return new Response("upgrade", { status: 426 });
+      },
+      websocket: {
+        open(ws) {
+          ws.send(encodeZaloFrame(1, 1, 1, { key: cipherKeyB64 }));
+          ws.send(
+            encodeZaloFrame(
+              1,
+              501,
+              0,
+              makeEncryptedWsPayload(3, cipherKeyBytes, {
+                data: { msgs: [{ msgId: "tls_1", content: "hello_over_real_wss_tls" }] },
+              }),
+            ),
+          );
+          setTimeout(() => ws.close(1000, "tls_done"), 80);
+        },
+        message() {},
+      },
+    });
+
+    try {
+      const res = await runHarness(["ws_session", `wss://127.0.0.1:${tlsSrv.port}/wss`]);
+      expect(res.status).toBe(0);
+      expect(res.stdout).toContain("hello_over_real_wss_tls");
+      expect(res.stdout).toContain('CLOSED code=1000 retry=0');
+    } finally {
+      tlsSrv.stop(true);
+    }
+  });
+});

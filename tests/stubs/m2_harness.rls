@@ -1,0 +1,760 @@
+# zca-rl M2 test harness executable (linked with stdlib + m1_stub + zca_auth + zca_ws)
+cap STDIO|NET|FS_WRITE|CLOCK|FFI|DIVERGE
+default fg=1 pol=simd
+
+const MASK_32 = 0xffffffff
+const CTX_SCRATCH = 393216
+const OUT_JSON_OFF = 1048576
+
+# Regions
+import region base64.in 0
+import region base64.out 1
+import region json.src 2
+import region json.tape 3
+import region json.stack 4
+import region json.out 5
+import region tls.slots 6
+import region tls.cipher 7
+import region tls.plain 8
+import region tls.str 9
+import region httpc.tx 10
+import region httpc.rx 11
+import region httpc.body 12
+import region httpc.scratch 13
+import region httpc.meta 14
+import region ws.rx 15
+import region ws.tx 16
+import region ws.payload 17
+import region ws.meta 18
+import region zcac.in 19
+import region zcac.out 20
+import region zcac.key 21
+import region zcac.meta 22
+import region zcactx.buf 23
+import region zcactx.idx 24
+import region zcah.req 25
+import region zcah.resp 26
+import region zcah.meta 27
+import region zcaa.buf 28
+import region zcaa.state 29
+import region zcaws.ev 30
+import region zcaws.state 31
+# Harness scratch region (slot 32, only used inside harness entry)
+proof auto rule=region_decl target=32 lo=0 hi=65536 witness=u8:plain
+
+# Imports
+import func zcac::init 0
+import func zcactx::init 1
+import func zcactx::set_field 2
+import func zcactx::get_field 3
+import func zcactx::cookie_ingest_set_cookie 4
+import func zcactx::service_map_load_json 5
+import func zcah::init 6
+import func zcaa::init 7
+import func zcaa::qr_start 8
+import func zcaa::qr_poll_step 9
+import func zcaa::qr_abort 10
+import func zcaa::login_cookie 11
+import func zcaws::init 12
+import func zcaws::connect 13
+import func zcaws::get_fd 14
+import func zcaws::poll_step 15
+import func zcaws::request_old_messages 16
+import func zcaws::request_old_reactions 17
+import func zcaws::disconnect 18
+
+export func m2_harness::main 23
+
+# Imported Region Declarations
+proof auto rule=region_decl target=0 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=1 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=2 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=3 lo=0 hi=4194304 witness=i64:plain
+proof auto rule=region_decl target=4 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=5 lo=0 hi=4194304 witness=u8:plain
+proof auto rule=region_decl target=6 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=7 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=8 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=9 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=10 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=11 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=12 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=13 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=14 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=15 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=16 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=17 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=18 lo=0 hi=16 witness=i64:plain
+proof auto rule=region_decl target=19 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=20 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=21 lo=0 hi=512 witness=u8:plain
+proof auto rule=region_decl target=22 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=23 lo=0 hi=524288 witness=u8:plain
+proof auto rule=region_decl target=24 lo=0 hi=2048 witness=i64:plain
+proof auto rule=region_decl target=25 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=26 lo=0 hi=33554432 witness=u8:plain
+proof auto rule=region_decl target=27 lo=0 hi=128 witness=i64:plain
+proof auto rule=region_decl target=28 lo=0 hi=2097152 witness=u8:plain
+proof auto rule=region_decl target=29 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=30 lo=0 hi=16777216 witness=u8:plain
+proof auto rule=region_decl target=31 lo=0 hi=128 witness=i64:plain
+
+# Function Signatures
+proof auto rule=func_sig target=zcac::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcactx::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcactx::set_field lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::get_field lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::cookie_ingest_set_cookie lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcactx::service_map_load_json lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=zcah::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaa::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaa::qr_start lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=zcaa::qr_poll_step lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaa::qr_abort lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaa::login_cookie lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=zcaws::init lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::connect lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::get_fd lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=20 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=21 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=m2_harness::main lo=0 hi=0 witness=i64
+
+# Region Effects
+func_region_effect func=zcac::init slots=19..=22 pre=owned post=owned
+func_region_effect func=zcactx::init slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::set_field slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::get_field slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::cookie_ingest_set_cookie slots=23,24 pre=owned post=owned
+func_region_effect func=zcactx::service_map_load_json slots=2..=5,23,24 pre=owned post=owned
+func_region_effect func=zcah::init slots=25..=27 pre=owned post=owned
+func_region_effect func=zcaa::init slots=2..=5,28,29 pre=owned post=owned
+func_region_effect func=zcaa::qr_start slots=2..=14,19..=29 pre=owned post=owned
+func_region_effect func=zcaa::qr_poll_step slots=2..=14,19..=29 pre=owned post=owned
+func_region_effect func=zcaa::qr_abort slots=28,29 pre=owned post=owned
+func_region_effect func=zcaa::login_cookie slots=2..=14,19..=29 pre=owned post=owned
+func_region_effect func=zcaws::init slots=0..=18,30,31 pre=owned post=owned
+func_region_effect func=zcaws::connect slots=0..=18,23,24,30,31 pre=owned post=owned
+func_region_effect func=zcaws::get_fd slots=31 pre=owned post=owned
+func_region_effect func=zcaws::poll_step slots=2..=8,15..=24,30,31 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages slots=6..=8,16..=18,30,31 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions slots=6..=8,16..=18,30,31 pre=owned post=owned
+func_region_effect func=zcaws::disconnect slots=6..=8,16..=18,30,31 pre=owned post=owned
+func_region_effect func=19 slots=32 pre=owned post=owned
+func_region_effect func=20 slots=32 pre=owned post=owned
+func_region_effect func=21 slots=32 pre=owned post=owned
+func_region_effect func=22 slots=23,24,32 pre=owned post=owned
+func_region_effect func=m2_harness::main slots=0..=32 pre=owned post=owned
+
+data seg 0 {
+  S_NL = "\n"
+  S_SP = " "
+  S_P_START = "START rc="
+  S_P_POLL = "POLL rc="
+  S_P_LOGIN = "LOGIN rc="
+  S_P_CONN = "CONNECT rc="
+  S_P_EV = "EV "
+  S_P_CLOSED = "CLOSED code="
+  S_P_RETRY = " retry="
+  S_P_CTX1 = "CTX logged_in="
+  S_P_CTX2 = " ws_count="
+  S_P_CTX3 = " cookie_count="
+  S_P_CTX4 = " zpw_ver="
+  S_P_CTX5 = " has_sk="
+  S_P_CTX6 = " uid="
+  S_MODE_QR = "qr_full"
+  S_MODE_QEX = "qr_expired_local"
+  S_MODE_QAB = "qr_abort"
+  S_MODE_CK = "login_cookie"
+  S_MODE_WS = "ws_session"
+  S_ARG_NOCK = "nocookie"
+  S_ARG_NOLB = "no_loopback_flag"
+  S_TEST_IMEI = "test-imei-0001"
+  S_TEST_UA = "zca-rl-test/1.0"
+  S_TEST_CK = "zpw_sek=test_cookie_session; Path=/"
+  S_WS_JSON1 = "{\"zpw_ws\":[\""
+  S_WS_JSON_MID = "\",\""
+  S_WS_JSON2 = "\"]}"
+  S_CUSTOM_REQ = "custom_grp_req_42"
+}
+
+# func 19: write_seg_stdout(seg_off, seg_len) -> 0
+Func 19
+local %so = 0
+local %sl = 1
+local %i = 2
+%i = 0
+Block
+  Loop
+    $h19_lt = CmpLt %i %sl
+    $h19_dn = MaskNot $h19_lt
+    BrIf $h19_dn 1
+    $h19_p = Add %so %i
+    $h19_b = ConstDataLoad u8x1 0 $h19_p
+    RegionStore u8x1 32 %i $h19_b
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = SysWrite 1 32 0 %sl
+End 0
+
+# func 20: write_i64_stdout(val) -> 0
+Func 20
+local %val = 0
+local %pos = 1
+local %cnt = 2
+local %tmp = 3
+local %k = 4
+%pos = 0
+$h20_z = CmpEq %val 0
+If $h20_z
+  $h20_c0 = Cast u8x1 48
+  RegionStore u8x1 32 0 $h20_c0
+  _ = SysWrite 1 32 0 1
+  Return 0
+End
+$h20_neg = CmpLt %val 0
+If $h20_neg
+  $h20_mn = Cast u8x1 45
+  RegionStore u8x1 32 0 $h20_mn
+  %pos = 1
+  %val = Sub 0 %val
+End
+%cnt = 0
+%tmp = %val
+Block
+  Loop
+    $h20_gt = CmpGt %tmp 0
+    $h20_dn = MaskNot $h20_gt
+    BrIf $h20_dn 1
+    $h20_rm = Rem %tmp 10
+    $h20_dg = Add $h20_rm 48
+    $h20_du = Cast u8x1 $h20_dg
+    $h20_tp = Add 1024 %cnt
+    RegionStore u8x1 32 $h20_tp $h20_du
+    %cnt = Add %cnt 1
+    %tmp = Div %tmp 10
+    Br 0
+  End
+End
+%k = 0
+Block
+  Loop
+    $h20_lt = CmpLt %k %cnt
+    $h20_d2 = MaskNot $h20_lt
+    BrIf $h20_d2 1
+    $h20_r1 = Sub %cnt 1
+    $h20_rv = Sub $h20_r1 %k
+    $h20_t2 = Add 1024 $h20_rv
+    $h20_d = RegionLoad u8x1 32 $h20_t2
+    RegionStore u8x1 32 %pos $h20_d
+    %pos = Add %pos 1
+    %k = Add %k 1
+    Br 0
+  End
+End
+_ = SysWrite 1 32 0 %pos
+End 0
+
+# func 21: eq_buf32_seg(off, len, seg_off_and_len_packed) -> 1 or 0
+Func 21
+local %off = 0
+local %len = 1
+local %pk = 2
+local %so = 3
+local %sl = 4
+local %i = 5
+%so = ShrU %pk 32
+%sl = BitAnd %pk MASK_32
+$h21_el = CmpEq %len %sl
+$h21_nl = MaskNot $h21_el
+If $h21_nl
+  Return 0
+End
+%i = 0
+Block
+  Loop
+    $h21_lt = CmpLt %i %len
+    $h21_dn = MaskNot $h21_lt
+    BrIf $h21_dn 1
+    $h21_p1 = Add %off %i
+    $h21_b1 = RegionLoad u8x1 32 $h21_p1
+    $h21_i1 = Cast $h21_b1
+    $h21_p2 = Add %so %i
+    $h21_b2 = ConstDataLoad u8x1 0 $h21_p2
+    $h21_i2 = Cast $h21_b2
+    $h21_eq = CmpEq $h21_i1 $h21_i2
+    $h21_nq = MaskNot $h21_eq
+    If $h21_nq
+      Return 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+End 1
+
+# func 22: print_ctx_summary() -> 0
+Func 22
+_ = Call 19(S_P_CTX1.off, S_P_CTX1.len)
+$h22_li = RegionLoad i64x1 24 2
+_ = Call 20($h22_li)
+_ = Call 19(S_P_CTX2.off, S_P_CTX2.len)
+$h22_wc = RegionLoad i64x1 24 4
+_ = Call 20($h22_wc)
+_ = Call 19(S_P_CTX3.off, S_P_CTX3.len)
+$h22_cc = RegionLoad i64x1 24 3
+_ = Call 20($h22_cc)
+_ = Call 19(S_P_CTX4.off, S_P_CTX4.len)
+$h22_zv = RegionLoad i64x1 24 0
+_ = Call 20($h22_zv)
+_ = Call 19(S_P_CTX5.off, S_P_CTX5.len)
+$h22_skl = Call zcactx::get_field(5, CTX_SCRATCH)
+$h22_hsk = CmpGt $h22_skl 0
+If $h22_hsk
+  _ = Call 20(1)
+Else
+  _ = Call 20(0)
+End
+_ = Call 19(S_P_CTX6.off, S_P_CTX6.len)
+$h22_ul = Call zcactx::get_field(4, CTX_SCRATCH)
+$h22_hu = CmpGt $h22_ul 0
+If $h22_hu
+  _ = SysWrite 1 23 CTX_SCRATCH $h22_ul
+End
+_ = Call 19(S_NL.off, S_NL.len)
+End 0
+
+# ============================================================================
+# EXPORT m2_harness::main() -> 0
+# ============================================================================
+$fn_main = Func m2_harness::main
+local %argc = 0
+local %m_len = 1
+local %a1_len = 2
+local %a2_len = 3
+local %a3_len = 4
+local %rc = 5
+local %step = 6
+local %i = 7
+local %pos = 8
+local %sent_old = 9
+local %reconn = 10
+
+RegionNew u8x1 32 65536
+_ = Call zcac::init()
+_ = Call zcactx::init()
+_ = Call zcah::init()
+_ = Call zcaa::init()
+_ = Call zcaws::init()
+
+%argc = SysArgc
+$hm_lt2 = CmpLt %argc 2
+If $hm_lt2
+  Return 1
+End
+%m_len = SysArgv 0 32 4096 256
+%a1_len = SysArgv 1 32 8192 4096
+%a2_len = 0
+%a3_len = 0
+$hm_ge3 = CmpGt %argc 2
+If $hm_ge3
+  %a2_len = SysArgv 2 32 12288 4096
+End
+$hm_ge4 = CmpGt %argc 3
+If $hm_ge4
+  %a3_len = SysArgv 3 32 16384 4096
+End
+
+# Check mode == "ws_session"
+$hm_sh_ws = Shl S_MODE_WS.off 32
+$hm_pk_ws = BitOr $hm_sh_ws S_MODE_WS.len
+$hm_is_ws = Call 21(4096, %m_len, $hm_pk_ws)
+$hm_m_ws = CmpEq $hm_is_ws 1
+If $hm_m_ws
+  # Build {"zpw_ws":["<arg1>"[,"<arg2>"]]} in zcactx.buf[CTX_SCRATCH..]
+  %pos = CTX_SCRATCH
+  %i = 0
+  Block
+    Loop
+      $hm_w1 = CmpLt %i S_WS_JSON1.len
+      $hm_wd1 = MaskNot $hm_w1
+      BrIf $hm_wd1 1
+      $hm_ws1 = Add S_WS_JSON1.off %i
+      $hm_wb1 = ConstDataLoad u8x1 0 $hm_ws1
+      RegionStore u8x1 23 %pos $hm_wb1
+      %pos = Add %pos 1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %i = 0
+  Block
+    Loop
+      $hm_w2 = CmpLt %i %a1_len
+      $hm_wd2 = MaskNot $hm_w2
+      BrIf $hm_wd2 1
+      $hm_ws2 = Add 8192 %i
+      $hm_wb2 = RegionLoad u8x1 32 $hm_ws2
+      RegionStore u8x1 23 %pos $hm_wb2
+      %pos = Add %pos 1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $hm_ha2 = CmpGt %a2_len 0
+  If $hm_ha2
+    %i = 0
+    Block
+      Loop
+        $hm_w3 = CmpLt %i S_WS_JSON_MID.len
+        $hm_wd3 = MaskNot $hm_w3
+        BrIf $hm_wd3 1
+        $hm_ws3 = Add S_WS_JSON_MID.off %i
+        $hm_wb3 = ConstDataLoad u8x1 0 $hm_ws3
+        RegionStore u8x1 23 %pos $hm_wb3
+        %pos = Add %pos 1
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    %i = 0
+    Block
+      Loop
+        $hm_w4 = CmpLt %i %a2_len
+        $hm_wd4 = MaskNot $hm_w4
+        BrIf $hm_wd4 1
+        $hm_ws4 = Add 12288 %i
+        $hm_wb4 = RegionLoad u8x1 32 $hm_ws4
+        RegionStore u8x1 23 %pos $hm_wb4
+        %pos = Add %pos 1
+        %i = Add %i 1
+        Br 0
+      End
+    End
+  End
+  %i = 0
+  Block
+    Loop
+      $hm_w5 = CmpLt %i S_WS_JSON2.len
+      $hm_wd5 = MaskNot $hm_w5
+      BrIf $hm_wd5 1
+      $hm_ws5 = Add S_WS_JSON2.off %i
+      $hm_wb5 = ConstDataLoad u8x1 0 $hm_ws5
+      RegionStore u8x1 23 %pos $hm_wb5
+      %pos = Add %pos 1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $hm_wjl = Sub %pos CTX_SCRATCH
+  $hm_wjs = Shl CTX_SCRATCH 32
+  $hm_wjsp = BitOr $hm_wjs $hm_wjl
+  _ = Call zcactx::service_map_load_json($hm_wjsp)
+
+  # Set UA & Cookie
+  %i = 0
+  Block
+    Loop
+      $hm_wu = CmpLt %i S_TEST_UA.len
+      $hm_wud = MaskNot $hm_wu
+      BrIf $hm_wud 1
+      $hm_wus = Add S_TEST_UA.off %i
+      $hm_wub = ConstDataLoad u8x1 0 $hm_wus
+      $hm_wup = Add CTX_SCRATCH %i
+      RegionStore u8x1 23 $hm_wup $hm_wub
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(2, CTX_SCRATCH, S_TEST_UA.len)
+  %i = 0
+  Block
+    Loop
+      $hm_wc = CmpLt %i S_TEST_CK.len
+      $hm_wcd = MaskNot $hm_wc
+      BrIf $hm_wcd 1
+      $hm_wcs = Add S_TEST_CK.off %i
+      $hm_wcb = ConstDataLoad u8x1 0 $hm_wcs
+      $hm_wcp = Add CTX_SCRATCH %i
+      RegionStore u8x1 23 $hm_wcp $hm_wcb
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $hm_cks_sh = Shl CTX_SCRATCH 32
+  $hm_cksp = BitOr $hm_cks_sh S_TEST_CK.len
+  _ = Call zcactx::cookie_ingest_set_cookie($hm_cksp, 0)
+
+  # Enable loopback flag unless arg3 == "no_loopback_flag"
+  $hm_sh_nl = Shl S_ARG_NOLB.off 32
+  $hm_pk_nl = BitOr $hm_sh_nl S_ARG_NOLB.len
+  $hm_is_nl = Call 21(16384, %a3_len, $hm_pk_nl)
+  $hm_en_lb = CmpEq $hm_is_nl 0
+  If $hm_en_lb
+    RegionStore i64x1 24 6 1
+  End
+  # Fast ping interval (120ms) for heartbeat test
+  RegionStore i64x1 31 3 120
+
+  %rc = Call zcaws::connect()
+  _ = Call 19(S_P_CONN.off, S_P_CONN.len)
+  _ = Call 20(%rc)
+  _ = Call 19(S_NL.off, S_NL.len)
+  $hm_cf = CmpLt %rc 0
+  If $hm_cf
+    Return 0
+  End
+
+  %sent_old = 0
+  %reconn = 0
+  %step = 0
+  Block
+    Loop
+      $hm_sl = CmpLt %step 80
+      $hm_sd = MaskNot $hm_sl
+      BrIf $hm_sd 1
+      %rc = Call zcaws::poll_step(100, 0)
+      $hm_got = CmpGt %rc 0
+      If $hm_got
+        _ = Call 19(S_P_EV.off, S_P_EV.len)
+        _ = SysWrite 1 30 0 %rc
+        _ = Call 19(S_NL.off, S_NL.len)
+        $hm_cmd = RegionLoad i64x1 31 6
+        $hm_sub = RegionLoad i64x1 31 7
+        $hm_c1m = CmpEq $hm_cmd 1
+        $hm_s1m = CmpEq $hm_sub 1
+        $hm_k1 = MaskAnd $hm_c1m $hm_s1m
+        $hm_nso = CmpEq %sent_old 0
+        $hm_do_old = MaskAnd $hm_k1 $hm_nso
+        If $hm_do_old
+          %sent_old = 1
+          _ = Call zcaws::request_old_messages(0, 0)
+          # Copy custom req_id to zcaws.ev[1048576..]
+          %i = 0
+          Block
+            Loop
+              $hm_rq = CmpLt %i S_CUSTOM_REQ.len
+              $hm_rqd = MaskNot $hm_rq
+              BrIf $hm_rqd 1
+              $hm_rqs = Add S_CUSTOM_REQ.off %i
+              $hm_rqb = ConstDataLoad u8x1 0 $hm_rqs
+              $hm_rqp = Add 1048576 %i
+              RegionStore u8x1 30 $hm_rqp $hm_rqb
+              %i = Add %i 1
+              Br 0
+            End
+          End
+          $hm_rqs1 = Shl 1048576 32
+          $hm_rqsp = BitOr $hm_rqs1 S_CUSTOM_REQ.len
+          _ = Call zcaws::request_old_messages(1, $hm_rqsp)
+          _ = Call zcaws::request_old_reactions(0, 0)
+          _ = Call zcaws::request_old_reactions(1, 0)
+        End
+      End
+      $hm_cl = CmpEq %rc -14
+      If $hm_cl
+        $hm_code = RegionLoad i64x1 31 4
+        $hm_rcnt = RegionLoad i64x1 31 5
+        $hm_clen = RegionLoad i64x1 31 18
+        _ = Call 19(S_P_CLOSED.off, S_P_CLOSED.len)
+        _ = Call 20($hm_code)
+        _ = Call 19(S_P_RETRY.off, S_P_RETRY.len)
+        _ = Call 20($hm_rcnt)
+        _ = Call 19(S_SP.off, S_SP.len)
+        $hm_hcl = CmpGt $hm_clen 0
+        If $hm_hcl
+          _ = SysWrite 1 30 0 $hm_clen
+        End
+        _ = Call 19(S_NL.off, S_NL.len)
+        $hm_is3003 = CmpEq $hm_code 3003
+        $hm_is1006 = CmpEq $hm_code 1006
+        $hm_canr = MaskOr $hm_is3003 $hm_is1006
+        $hm_lt2r = CmpLt %reconn 2
+        $hm_dor = MaskAnd $hm_canr $hm_lt2r
+        If $hm_dor
+          %reconn = Add %reconn 1
+          $hm_rc2 = Call zcaws::connect()
+          _ = Call 19(S_P_CONN.off, S_P_CONN.len)
+          _ = Call 20($hm_rc2)
+          _ = Call 19(S_NL.off, S_NL.len)
+          $hm_cf2 = CmpLt $hm_rc2 0
+          If $hm_cf2
+            Br 4
+          End
+        Else
+          Br 3
+        End
+      End
+      %step = Add %step 1
+      Br 0
+    End
+  End
+  _ = Call zcaws::disconnect(1000)
+  Return 0
+End
+
+# All HTTP auth modes: set base_url_override = arg1
+%i = 0
+Block
+  Loop
+    $hm_ba = CmpLt %i %a1_len
+    $hm_bad = MaskNot $hm_ba
+    BrIf $hm_bad 1
+    $hm_bs = Add 8192 %i
+    $hm_bb = RegionLoad u8x1 32 $hm_bs
+    $hm_bp = Add CTX_SCRATCH %i
+    RegionStore u8x1 23 $hm_bp $hm_bb
+    %i = Add %i 1
+    Br 0
+  End
+End
+_ = Call zcactx::set_field(6, CTX_SCRATCH, %a1_len)
+
+# Mode: login_cookie
+$hm_sh_ck = Shl S_MODE_CK.off 32
+$hm_pk_ck = BitOr $hm_sh_ck S_MODE_CK.len
+$hm_is_ck = Call 21(4096, %m_len, $hm_pk_ck)
+$hm_m_ck = CmpEq $hm_is_ck 1
+If $hm_m_ck
+  # Set imei & ua
+  %i = 0
+  Block
+    Loop
+      $hm_im = CmpLt %i S_TEST_IMEI.len
+      $hm_imd = MaskNot $hm_im
+      BrIf $hm_imd 1
+      $hm_ims = Add S_TEST_IMEI.off %i
+      $hm_imb = ConstDataLoad u8x1 0 $hm_ims
+      $hm_imp = Add CTX_SCRATCH %i
+      RegionStore u8x1 23 $hm_imp $hm_imb
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(1, CTX_SCRATCH, S_TEST_IMEI.len)
+  %i = 0
+  Block
+    Loop
+      $hm_ua = CmpLt %i S_TEST_UA.len
+      $hm_uad = MaskNot $hm_ua
+      BrIf $hm_uad 1
+      $hm_uas = Add S_TEST_UA.off %i
+      $hm_uab = ConstDataLoad u8x1 0 $hm_uas
+      $hm_uap = Add CTX_SCRATCH %i
+      RegionStore u8x1 23 $hm_uap $hm_uab
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  _ = Call zcactx::set_field(2, CTX_SCRATCH, S_TEST_UA.len)
+  $hm_sh_nc = Shl S_ARG_NOCK.off 32
+  $hm_pk_nc = BitOr $hm_sh_nc S_ARG_NOCK.len
+  $hm_is_nc = Call 21(12288, %a2_len, $hm_pk_nc)
+  $hm_add_ck = CmpEq $hm_is_nc 0
+  If $hm_add_ck
+    %i = 0
+    Block
+      Loop
+        $hm_ck = CmpLt %i S_TEST_CK.len
+        $hm_ckd = MaskNot $hm_ck
+        BrIf $hm_ckd 1
+        $hm_cks = Add S_TEST_CK.off %i
+        $hm_ckb = ConstDataLoad u8x1 0 $hm_cks
+        $hm_ckp = Add CTX_SCRATCH %i
+        RegionStore u8x1 23 $hm_ckp $hm_ckb
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $hm_cs1 = Shl CTX_SCRATCH 32
+    $hm_csp = BitOr $hm_cs1 S_TEST_CK.len
+    _ = Call zcactx::cookie_ingest_set_cookie($hm_csp, 0)
+  End
+  %rc = Call zcaa::login_cookie(OUT_JSON_OFF)
+  _ = Call 19(S_P_LOGIN.off, S_P_LOGIN.len)
+  _ = Call 20(%rc)
+  _ = Call 19(S_SP.off, S_SP.len)
+  $hm_okl = CmpGt %rc 0
+  If $hm_okl
+    _ = SysWrite 1 28 OUT_JSON_OFF %rc
+  End
+  _ = Call 19(S_NL.off, S_NL.len)
+  _ = Call 22()
+  Return 0
+End
+
+# QR modes: qr_full, qr_expired_local, qr_abort
+%rc = Call zcaa::qr_start(OUT_JSON_OFF)
+_ = Call 19(S_P_START.off, S_P_START.len)
+_ = Call 20(%rc)
+_ = Call 19(S_SP.off, S_SP.len)
+$hm_sgt = CmpGt %rc 0
+If $hm_sgt
+  _ = SysWrite 1 28 OUT_JSON_OFF %rc
+End
+_ = Call 19(S_NL.off, S_NL.len)
+$hm_serr = CmpLt %rc 1
+If $hm_serr
+  Return 0
+End
+
+# If qr_expired_local: rewind qr_start_ms to force local TTL expiry
+$hm_sh_qx = Shl S_MODE_QEX.off 32
+$hm_pk_qx = BitOr $hm_sh_qx S_MODE_QEX.len
+$hm_is_qx = Call 21(4096, %m_len, $hm_pk_qx)
+$hm_m_qx = CmpEq $hm_is_qx 1
+If $hm_m_qx
+  RegionStore i64x1 29 14 1
+  $hm_old_ms = RegionLoad i64x1 29 13
+  $hm_new_ms = Sub $hm_old_ms 5000
+  RegionStore i64x1 29 13 $hm_new_ms
+End
+
+# If qr_abort: call zcaa::qr_abort()
+$hm_sh_qa = Shl S_MODE_QAB.off 32
+$hm_pk_qa = BitOr $hm_sh_qa S_MODE_QAB.len
+$hm_is_qa = Call 21(4096, %m_len, $hm_pk_qa)
+$hm_m_qa = CmpEq $hm_is_qa 1
+If $hm_m_qa
+  _ = Call zcaa::qr_abort()
+End
+
+# Poll until terminal state (Confirmed=4 or <0)
+%step = 0
+Block
+  Loop
+    $hm_pl = CmpLt %step 12
+    $hm_pd = MaskNot $hm_pl
+    BrIf $hm_pd 1
+    %rc = Call zcaa::qr_poll_step(5000, OUT_JSON_OFF)
+    _ = Call 19(S_P_POLL.off, S_P_POLL.len)
+    _ = Call 20(%rc)
+    _ = Call 19(S_SP.off, S_SP.len)
+    $hm_ioff = RegionLoad i64x1 29 2
+    $hm_ilen = RegionLoad i64x1 29 3
+    $hm_hi = CmpGt $hm_ilen 0
+    If $hm_hi
+      _ = SysWrite 1 28 $hm_ioff $hm_ilen
+    End
+    _ = Call 19(S_NL.off, S_NL.len)
+    $hm_term1 = CmpLt %rc 0
+    $hm_term2 = CmpEq %rc 4
+    $hm_term = MaskOr $hm_term1 $hm_term2
+    If $hm_term
+      Br 2
+    End
+    %step = Add %step 1
+    Br 0
+  End
+End
+_ = Call 22()
+End 0
+
+output $fn_main
