@@ -1,0 +1,2694 @@
+# zca-rl Module M1.2: Session Context, Cookie Jar, Service Map & WS Rotation
+# 100% Pure Rul v1.2 Compact .rls.
+#
+# Exported Regions:
+#   zcactx.buf (u8:plain,  0..524288)  [393216..524288) reserved caller I/O scratch
+#   zcactx.idx (i64:plain, 0..2048)    [0]=zpw_ver,[1]=zpw_type,[2]=logged_in,[3]=cookie_count,[4]=ws_count,[5]=ws_cursor,[6]=tls_insecure_loopback
+cap FFI|DIVERGE
+default fg=1 pol=simd
+
+const ZCACTX_MAX_BUF = 524288
+const ZCACTX_MAX_IDX = 2048
+
+export region zcactx.buf 0
+export region zcactx.idx 1
+export func zcactx::init 23
+export func zcactx::reset 24
+export func zcactx::set_field 25
+export func zcactx::get_field 26
+export func zcactx::cookie_ingest_set_cookie 27
+export func zcactx::cookie_load_json 28
+export func zcactx::cookie_dump_json 29
+export func zcactx::cookie_build_header 30
+export func zcactx::service_map_load_json 31
+export func zcactx::service_get_url 32
+export func zcactx::ws_next_url 33
+
+data seg 0 {
+  K_VI = hex "7669"
+  K_LOGIN_WPA_DEF = hex "68747470733a2f2f7770612e636861742e7a616c6f2e6d65"
+  K_ZALO_ME = hex "7a616c6f2e6d65"
+  K_DOMAIN = hex "646f6d61696e"
+  K_PATH = hex "70617468"
+  K_NAME = hex "6e616d65"
+  K_KEY = hex "6b6579"
+  K_VALUE = hex "76616c7565"
+  K_COOKIES = hex "636f6f6b696573"
+  K_URL = hex "75726c"
+  K_SMAP_V3 = hex "7a70775f736572766963655f6d61705f7633"
+  K_ZPW_WS = hex "7a70775f7773"
+  K_JSON_NAME = hex "7b226e616d65223a22"
+  K_JSON_VAL = hex "222c2276616c7565223a22"
+  K_JSON_DOM = hex "222c22646f6d61696e223a22"
+  K_JSON_PATH = hex "222c2270617468223a22"
+  K_JSON_END = hex "227d"
+  HEX_LO = hex "30313233343536373839616263646566"
+  K_SVC_1 = hex "63686174"
+  K_SVC_2 = hex "67726f7570"
+  K_SVC_3 = hex "67726f75705f626f617264"
+  K_SVC_4 = hex "67726f75705f706f6c6c"
+  K_SVC_5 = hex "667269656e64"
+  K_SVC_6 = hex "667269656e645f626f617264"
+  K_SVC_7 = hex "66696c65"
+  K_SVC_8 = hex "737469636b6572"
+  K_SVC_9 = hex "70726f66696c65"
+  K_SVC_10 = hex "636174616c6f67"
+  K_SVC_11 = hex "72656d696e646572"
+  K_SVC_12 = hex "6175746f5f7265706c79"
+  K_SVC_13 = hex "717569636b5f6d657373616765"
+  K_SVC_14 = hex "6c6162656c"
+  K_SVC_15 = hex "7a696d7367"
+  K_SVC_16 = hex "6c6f67696e5f777061"
+}
+
+proof 2 rule=region_decl target=0 lo=0 hi=524288 witness=u8:plain
+proof 3 rule=region_decl target=1 lo=0 hi=2048 witness=i64:plain
+proof 4 rule=func_sig target=0 lo=1 hi=i64 witness=i64
+proof 5 rule=func_sig target=1 lo=1 hi=i64 witness=i64
+proof 6 rule=func_sig target=2 lo=1 hi=i64 witness=i64
+proof 7 rule=func_sig target=3 lo=1 hi=i64 witness=i64
+proof 8 rule=func_sig target=4 lo=3 hi=i64,i64,i64 witness=i64
+proof 9 rule=func_sig target=5 lo=3 hi=i64,i64,i64 witness=i64
+proof 10 rule=func_sig target=6 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 11 rule=func_sig target=7 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 12 rule=func_sig target=8 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 13 rule=func_sig target=9 lo=1 hi=i64 witness=i64
+proof 14 rule=func_sig target=10 lo=0 hi=0 witness=i64
+proof 15 rule=func_sig target=11 lo=0 hi=0 witness=i64
+proof 16 rule=func_sig target=12 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 17 rule=func_sig target=13 lo=2 hi=i64,i64 witness=i64
+proof 18 rule=func_sig target=14 lo=2 hi=i64,i64 witness=i64
+proof 19 rule=func_sig target=15 lo=2 hi=i64,i64 witness=i64
+proof 20 rule=func_sig target=16 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 21 rule=func_sig target=17 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 22 rule=func_sig target=18 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 23 rule=func_sig target=19 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 24 rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof 25 rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof 26 rule=func_sig target=22 lo=2 hi=i64,i64 witness=i64
+proof 27 rule=func_sig target=23 lo=0 hi=0 witness=i64
+proof 28 rule=func_sig target=24 lo=0 hi=0 witness=i64
+proof 29 rule=func_sig target=25 lo=3 hi=i64,i64,i64 witness=i64
+proof 30 rule=func_sig target=26 lo=2 hi=i64,i64 witness=i64
+proof 31 rule=func_sig target=27 lo=2 hi=i64,i64 witness=i64
+proof 32 rule=func_sig target=28 lo=1 hi=i64 witness=i64
+proof 33 rule=func_sig target=29 lo=1 hi=i64 witness=i64
+proof 34 rule=func_sig target=30 lo=3 hi=i64,i64,i64 witness=i64
+proof 35 rule=func_sig target=31 lo=1 hi=i64 witness=i64
+proof 36 rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof 37 rule=func_sig target=33 lo=1 hi=i64 witness=i64
+proof 38 rule=func_region_effect func=0 slot=none pre=owned post=owned
+proof 39 rule=func_region_effect func=1 slot=none pre=owned post=owned
+proof 40 rule=func_region_effect func=2 slot=none pre=owned post=owned
+proof 41 rule=func_region_effect func=3 slot=none pre=owned post=owned
+proof 42 rule=func_region_effect func=4 slot=0 pre=owned post=owned
+proof 43 rule=func_region_effect func=5 slot=0 pre=owned post=owned
+proof 44 rule=func_region_effect func=6 slot=0 pre=owned post=owned
+proof 45 rule=func_region_effect func=7 slot=0 pre=owned post=owned
+proof 46 rule=func_region_effect func=8 slot=0 pre=owned post=owned
+proof 47 rule=func_region_effect func=9 slot=none pre=owned post=owned
+proof 48 rule=func_region_effect func=10 slot=0 pre=owned post=owned
+proof 49 rule=func_region_effect func=10 slot=1 pre=owned post=owned
+proof 50 rule=func_region_effect func=11 slot=0 pre=owned post=owned
+proof 51 rule=func_region_effect func=11 slot=1 pre=owned post=owned
+proof 52 rule=func_region_effect func=12 slot=0 pre=owned post=owned
+proof 53 rule=func_region_effect func=12 slot=1 pre=owned post=owned
+proof 54 rule=func_region_effect func=13 slot=0 pre=owned post=owned
+proof 55 rule=func_region_effect func=14 slot=0 pre=owned post=owned
+proof 56 rule=func_region_effect func=15 slot=0 pre=owned post=owned
+proof 57 rule=func_region_effect func=16 slot=0 pre=owned post=owned
+proof 58 rule=func_region_effect func=17 slot=0 pre=owned post=owned
+proof 59 rule=func_region_effect func=18 slot=0 pre=owned post=owned
+proof 60 rule=func_region_effect func=18 slot=1 pre=owned post=owned
+proof 61 rule=func_region_effect func=19 slot=0 pre=owned post=owned
+proof 62 rule=func_region_effect func=19 slot=1 pre=owned post=owned
+proof 63 rule=func_region_effect func=20 slot=0 pre=owned post=owned
+proof 64 rule=func_region_effect func=21 slot=0 pre=owned post=owned
+proof 65 rule=func_region_effect func=21 slot=1 pre=owned post=owned
+proof 66 rule=func_region_effect func=22 slot=0 pre=owned post=owned
+proof 67 rule=func_region_effect func=22 slot=1 pre=owned post=owned
+proof 68 rule=func_region_effect func=23 slot=0 pre=owned post=owned
+proof 69 rule=func_region_effect func=23 slot=1 pre=owned post=owned
+proof 70 rule=func_region_effect func=24 slot=0 pre=owned post=owned
+proof 71 rule=func_region_effect func=24 slot=1 pre=owned post=owned
+proof 72 rule=func_region_effect func=25 slot=0 pre=owned post=owned
+proof 73 rule=func_region_effect func=25 slot=1 pre=owned post=owned
+proof 74 rule=func_region_effect func=26 slot=0 pre=owned post=owned
+proof 75 rule=func_region_effect func=26 slot=1 pre=owned post=owned
+proof 76 rule=func_region_effect func=27 slot=0 pre=owned post=owned
+proof 77 rule=func_region_effect func=27 slot=1 pre=owned post=owned
+proof 78 rule=func_region_effect func=28 slot=0 pre=owned post=owned
+proof 79 rule=func_region_effect func=28 slot=1 pre=owned post=owned
+proof 80 rule=func_region_effect func=29 slot=0 pre=owned post=owned
+proof 81 rule=func_region_effect func=29 slot=1 pre=owned post=owned
+proof 82 rule=func_region_effect func=30 slot=0 pre=owned post=owned
+proof 83 rule=func_region_effect func=30 slot=1 pre=owned post=owned
+proof 84 rule=func_region_effect func=31 slot=0 pre=owned post=owned
+proof 85 rule=func_region_effect func=31 slot=1 pre=owned post=owned
+proof 86 rule=func_region_effect func=32 slot=0 pre=owned post=owned
+proof 87 rule=func_region_effect func=32 slot=1 pre=owned post=owned
+proof 88 rule=func_region_effect func=33 slot=0 pre=owned post=owned
+proof 89 rule=func_region_effect func=33 slot=1 pre=owned post=owned
+
+# func 0: _lower(i64) -> i64
+$fn_0 = Func 0
+local %ch = 0
+$f0_lt1 = CmpLt %ch 65
+$f0_nm2 = MaskNot $f0_lt1
+$f0_gt3 = CmpGt %ch 90
+$f0_nm4 = MaskNot $f0_gt3
+$f0_ma5 = MaskAnd $f0_nm2 $f0_nm4
+If $f0_ma5
+$f0_t6 = Add %ch 32
+Return $f0_t6
+End
+End %ch
+
+# func 1: _is_ws(i64) -> i64
+$fn_1 = Func 1
+local %ch = 0
+$f1_eq1 = CmpEq %ch 32
+$f1_eq2 = CmpEq %ch 9
+$f1_mo3 = MaskOr $f1_eq1 $f1_eq2
+$f1_eq4 = CmpEq %ch 10
+$f1_eq5 = CmpEq %ch 13
+$f1_mo6 = MaskOr $f1_eq4 $f1_eq5
+$f1_mo7 = MaskOr $f1_mo3 $f1_mo6
+If $f1_mo7
+Return 1
+End
+End 0
+
+# func 2: _is_ck_name_byte(i64) -> i64
+$fn_2 = Func 2
+local %b = 0
+$f2_eq1 = CmpEq %b 33
+$f2_lt2 = CmpLt %b 35
+$f2_nm3 = MaskNot $f2_lt2
+$f2_gt4 = CmpGt %b 39
+$f2_nm5 = MaskNot $f2_gt4
+$f2_ma6 = MaskAnd $f2_nm3 $f2_nm5
+$f2_mo7 = MaskOr $f2_eq1 $f2_ma6
+$f2_eq8 = CmpEq %b 42
+$f2_eq9 = CmpEq %b 43
+$f2_eq10 = CmpEq %b 45
+$f2_eq11 = CmpEq %b 46
+$f2_mo12 = MaskOr $f2_eq10 $f2_eq11
+$f2_mo13 = MaskOr $f2_eq9 $f2_mo12
+$f2_mo14 = MaskOr $f2_eq8 $f2_mo13
+$f2_lt15 = CmpLt %b 48
+$f2_nm16 = MaskNot $f2_lt15
+$f2_gt17 = CmpGt %b 57
+$f2_nm18 = MaskNot $f2_gt17
+$f2_ma19 = MaskAnd $f2_nm16 $f2_nm18
+$f2_lt20 = CmpLt %b 65
+$f2_nm21 = MaskNot $f2_lt20
+$f2_gt22 = CmpGt %b 90
+$f2_nm23 = MaskNot $f2_gt22
+$f2_ma24 = MaskAnd $f2_nm21 $f2_nm23
+$f2_mo25 = MaskOr $f2_ma19 $f2_ma24
+$f2_lt26 = CmpLt %b 94
+$f2_nm27 = MaskNot $f2_lt26
+$f2_gt28 = CmpGt %b 122
+$f2_nm29 = MaskNot $f2_gt28
+$f2_ma30 = MaskAnd $f2_nm27 $f2_nm29
+$f2_eq31 = CmpEq %b 124
+$f2_mo32 = MaskOr $f2_ma30 $f2_eq31
+$f2_mo33 = MaskOr $f2_mo25 $f2_mo32
+$f2_mo34 = MaskOr $f2_mo14 $f2_mo33
+$f2_mo35 = MaskOr $f2_mo7 $f2_mo34
+If $f2_mo35
+Return 1
+End
+End 0
+
+# func 3: _hex_val(i64) -> i64
+$fn_3 = Func 3
+local %ch = 0
+$f3_lt1 = CmpLt %ch 48
+$f3_nm2 = MaskNot $f3_lt1
+$f3_gt3 = CmpGt %ch 57
+$f3_nm4 = MaskNot $f3_gt3
+$f3_ma5 = MaskAnd $f3_nm2 $f3_nm4
+If $f3_ma5
+$f3_t6 = Sub %ch 48
+Return $f3_t6
+End
+$f3_lt7 = CmpLt %ch 65
+$f3_nm8 = MaskNot $f3_lt7
+$f3_gt9 = CmpGt %ch 70
+$f3_nm10 = MaskNot $f3_gt9
+$f3_ma11 = MaskAnd $f3_nm8 $f3_nm10
+If $f3_ma11
+$f3_t12 = Sub %ch 55
+Return $f3_t12
+End
+$f3_lt13 = CmpLt %ch 97
+$f3_nm14 = MaskNot $f3_lt13
+$f3_gt15 = CmpGt %ch 102
+$f3_nm16 = MaskNot $f3_gt15
+$f3_ma17 = MaskAnd $f3_nm14 $f3_nm16
+If $f3_ma17
+$f3_t18 = Sub %ch 87
+Return $f3_t18
+End
+End -1
+
+# func 4: _copy_buf(i64, i64, i64) -> i64
+$fn_4 = Func 4
+local %soff = 0
+local %doff = 1
+local %ln = 2
+local %i = 3
+%i = 0
+Block
+Loop proof=0
+$f4_lt1 = CmpLt %i %ln
+$f4_nm2 = MaskNot $f4_lt1
+BrIf $f4_nm2 1
+$f4_t3 = Add %doff %i
+$f4_t4 = Add %soff %i
+$f4_b5 = RegionLoad u8x1 0 $f4_t4
+$f4_bi6 = Cast $f4_b5
+$f4_u8v7 = Cast u8x1 $f4_bi6
+_ = RegionStore u8x1 0 $f4_t3 $f4_u8v7
+%i = Add %i 1
+Br 0
+End
+End
+End 0
+
+# func 5: _copy_const(i64, i64, i64) -> i64
+$fn_5 = Func 5
+local %soff = 0
+local %doff = 1
+local %ln = 2
+local %i = 3
+%i = 0
+Block
+Loop proof=0
+$f5_lt1 = CmpLt %i %ln
+$f5_nm2 = MaskNot $f5_lt1
+BrIf $f5_nm2 1
+$f5_t3 = Add %doff %i
+$f5_t4 = Add %soff %i
+$f5_cb5 = ConstDataLoad u8x1 0 $f5_t4
+$f5_cbi6 = Cast $f5_cb5
+$f5_u8v7 = Cast u8x1 $f5_cbi6
+_ = RegionStore u8x1 0 $f5_t3 $f5_u8v7
+%i = Add %i 1
+Br 0
+End
+End
+End 0
+
+# func 6: _eq_buf(i64, i64, i64, i64) -> i64
+$fn_6 = Func 6
+local %aoff = 0
+local %boff = 1
+local %ln = 2
+local %ci = 3
+local %i = 4
+%i = 0
+Block
+Loop proof=0
+$f6_lt1 = CmpLt %i %ln
+$f6_nm2 = MaskNot $f6_lt1
+BrIf $f6_nm2 1
+$f6_t3 = Add %aoff %i
+$f6_b4 = RegionLoad u8x1 0 $f6_t3
+$f6_bi5 = Cast $f6_b4
+$f6_t6 = Add %boff %i
+$f6_b7 = RegionLoad u8x1 0 $f6_t6
+$f6_bi8 = Cast $f6_b7
+$f6_eq9 = CmpEq %ci 0
+$f6_nm10 = MaskNot $f6_eq9
+If $f6_nm10
+$f6_cr11 = Call 0($f6_bi5)
+$f6_cr12 = Call 0($f6_bi8)
+$f6_eq13 = CmpEq $f6_cr11 $f6_cr12
+$f6_nm14 = MaskNot $f6_eq13
+If $f6_nm14
+Return 0
+End
+Else
+$f6_eq15 = CmpEq $f6_bi5 $f6_bi8
+$f6_nm16 = MaskNot $f6_eq15
+If $f6_nm16
+Return 0
+End
+End
+%i = Add %i 1
+Br 0
+End
+End
+End 1
+
+# func 7: _eq_const_ci(i64, i64, i64, i64) -> i64
+$fn_7 = Func 7
+local %boff = 0
+local %blen = 1
+local %soff = 2
+local %slen = 3
+$f7_eq1 = CmpEq %blen %slen
+$f7_nm2 = MaskNot $f7_eq1
+If $f7_nm2
+Return 0
+End
+local %i = 4
+%i = 0
+Block
+Loop proof=0
+$f7_lt3 = CmpLt %i %blen
+$f7_nm4 = MaskNot $f7_lt3
+BrIf $f7_nm4 1
+$f7_t5 = Add %boff %i
+$f7_b6 = RegionLoad u8x1 0 $f7_t5
+$f7_bi7 = Cast $f7_b6
+$f7_cr8 = Call 0($f7_bi7)
+$f7_t9 = Add %soff %i
+$f7_cb10 = ConstDataLoad u8x1 0 $f7_t9
+$f7_cbi11 = Cast $f7_cb10
+$f7_cr12 = Call 0($f7_cbi11)
+$f7_eq13 = CmpEq $f7_cr8 $f7_cr12
+$f7_nm14 = MaskNot $f7_eq13
+If $f7_nm14
+Return 0
+End
+%i = Add %i 1
+Br 0
+End
+End
+End 1
+
+# func 8: _eq_const_exact(i64, i64, i64, i64) -> i64
+$fn_8 = Func 8
+local %boff = 0
+local %blen = 1
+local %soff = 2
+local %slen = 3
+$f8_eq1 = CmpEq %blen %slen
+$f8_nm2 = MaskNot $f8_eq1
+If $f8_nm2
+Return 0
+End
+local %i = 4
+%i = 0
+Block
+Loop proof=0
+$f8_lt3 = CmpLt %i %blen
+$f8_nm4 = MaskNot $f8_lt3
+BrIf $f8_nm4 1
+$f8_t5 = Add %boff %i
+$f8_b6 = RegionLoad u8x1 0 $f8_t5
+$f8_bi7 = Cast $f8_b6
+$f8_t8 = Add %soff %i
+$f8_cb9 = ConstDataLoad u8x1 0 $f8_t8
+$f8_cbi10 = Cast $f8_cb9
+$f8_eq11 = CmpEq $f8_bi7 $f8_cbi10
+$f8_nm12 = MaskNot $f8_eq11
+If $f8_nm12
+Return 0
+End
+%i = Add %i 1
+Br 0
+End
+End
+End 1
+
+# func 9: _field_spec(i64) -> i64
+$fn_9 = Func 9
+local %fid = 0
+$f9_eq1 = CmpEq %fid 1
+If $f9_eq1
+Return 512
+End
+$f9_eq2 = CmpEq %fid 2
+If $f9_eq2
+Return 2199023257088
+End
+$f9_eq3 = CmpEq %fid 3
+If $f9_eq3
+Return 8796093022336
+End
+$f9_eq4 = CmpEq %fid 4
+If $f9_eq4
+Return 9345848836352
+End
+$f9_eq5 = CmpEq %fid 5
+If $f9_eq5
+Return 10445360464896
+End
+$f9_eq6 = CmpEq %fid 6
+If $f9_eq6
+Return 14843406977024
+End
+$f9_eq7 = CmpEq %fid 7
+If $f9_eq7
+Return 23639499998208
+End
+End -1
+
+# func 10: _apply_defaults() -> i64
+$fn_10 = Func 10
+_ = RegionStore i64x1 1 0 645
+_ = RegionStore i64x1 1 1 30
+_ = RegionStore i64x1 1 2 0
+_ = RegionStore i64x1 1 3 0
+_ = RegionStore i64x1 1 4 0
+_ = RegionStore i64x1 1 5 0
+_ = Call 5(K_VI.off, 2048, K_VI.len)
+_ = RegionStore i64x1 1 19 K_VI.len
+_ = Call 5(K_LOGIN_WPA_DEF.off, 38912, K_LOGIN_WPA_DEF.len)
+_ = RegionStore i64x1 1 48 K_LOGIN_WPA_DEF.len
+End 0
+
+# func 11: _upsert_scratch_cookie() -> i64
+$fn_11 = Func 11
+local %nlen = 0
+local %vlen = 1
+local %dlen = 2
+local %plen = 3
+$f11_w1 = RegionLoad i64x1 1 636
+%nlen = $f11_w1
+$f11_w2 = RegionLoad i64x1 1 637
+%vlen = $f11_w2
+$f11_w3 = RegionLoad i64x1 1 638
+%dlen = $f11_w3
+$f11_w4 = RegionLoad i64x1 1 639
+%plen = $f11_w4
+$f11_gt5 = CmpGt %nlen 0
+$f11_nm6 = MaskNot $f11_gt5
+If $f11_nm6
+Return 0
+End
+$f11_gt7 = CmpGt %dlen 0
+$f11_b8 = RegionLoad u8x1 0 392512
+$f11_bi9 = Cast $f11_b8
+$f11_eq10 = CmpEq $f11_bi9 46
+$f11_ma11 = MaskAnd $f11_gt7 $f11_eq10
+If $f11_ma11
+local %j = 4
+%j = 1
+Block
+Loop proof=0
+$f11_lt12 = CmpLt %j %dlen
+$f11_nm13 = MaskNot $f11_lt12
+BrIf $f11_nm13 1
+$f11_t14 = Add 392512 %j
+$f11_b15 = RegionLoad u8x1 0 $f11_t14
+$f11_bi16 = Cast $f11_b15
+$f11_cr17 = Call 0($f11_bi16)
+$f11_t18 = Sub %j 1
+$f11_t19 = Add 392512 $f11_t18
+$f11_u8v20 = Cast u8x1 $f11_cr17
+_ = RegionStore u8x1 0 $f11_t19 $f11_u8v20
+%j = Add %j 1
+Br 0
+End
+End
+%dlen = Sub %dlen 1
+Else
+local %j2 = 5
+%j2 = 0
+Block
+Loop proof=0
+$f11_lt21 = CmpLt %j2 %dlen
+$f11_nm22 = MaskNot $f11_lt21
+BrIf $f11_nm22 1
+$f11_t23 = Add 392512 %j2
+$f11_b24 = RegionLoad u8x1 0 $f11_t23
+$f11_bi25 = Cast $f11_b24
+$f11_cr26 = Call 0($f11_bi25)
+$f11_t27 = Add 392512 %j2
+$f11_u8v28 = Cast u8x1 $f11_cr26
+_ = RegionStore u8x1 0 $f11_t27 $f11_u8v28
+%j2 = Add %j2 1
+Br 0
+End
+End
+End
+$f11_eq29 = CmpEq %dlen 0
+If $f11_eq29
+_ = Call 5(K_ZALO_ME.off, 392512, K_ZALO_ME.len)
+%dlen = K_ZALO_ME.len
+End
+$f11_eq30 = CmpEq %plen 0
+If $f11_eq30
+$f11_u8v31 = Cast u8x1 47
+_ = RegionStore u8x1 0 392768 $f11_u8v31
+%plen = 1
+End
+_ = RegionStore i64x1 1 638 %dlen
+_ = RegionStore i64x1 1 639 %plen
+local %cnt = 6
+$f11_w32 = RegionLoad i64x1 1 3
+%cnt = $f11_w32
+local %i = 7
+%i = 0
+Block
+Loop proof=0
+$f11_lt33 = CmpLt %i %cnt
+$f11_nm34 = MaskNot $f11_lt33
+BrIf $f11_nm34 1
+$f11_t35 = Mul %i 2496
+$f11_t36 = Add 73728 $f11_t35
+$f11_t37 = Shl %i 2
+$f11_t38 = Add 128 $f11_t37
+$f11_w39 = RegionLoad i64x1 1 $f11_t38
+$f11_t40 = Add $f11_t38 2
+$f11_w41 = RegionLoad i64x1 1 $f11_t40
+$f11_t42 = Add $f11_t38 3
+$f11_w43 = RegionLoad i64x1 1 $f11_t42
+$f11_eq44 = CmpEq $f11_w39 %nlen
+$f11_eq45 = CmpEq $f11_w41 %dlen
+$f11_eq46 = CmpEq $f11_w43 %plen
+$f11_ma47 = MaskAnd $f11_eq45 $f11_eq46
+$f11_ma48 = MaskAnd $f11_eq44 $f11_ma47
+If $f11_ma48
+$f11_cr49 = Call 6($f11_t36, 390720, %nlen, 0)
+$f11_t50 = Add $f11_t36 1792
+$f11_cr51 = Call 6($f11_t50, 392512, %dlen, 1)
+$f11_t52 = Add $f11_t36 2048
+$f11_cr53 = Call 6($f11_t52, 392768, %plen, 0)
+$f11_eq54 = CmpEq $f11_cr49 1
+$f11_eq55 = CmpEq $f11_cr51 1
+$f11_eq56 = CmpEq $f11_cr53 1
+$f11_ma57 = MaskAnd $f11_eq55 $f11_eq56
+$f11_ma58 = MaskAnd $f11_eq54 $f11_ma57
+If $f11_ma58
+$f11_t59 = Add $f11_t36 256
+_ = Call 4(390976, $f11_t59, %vlen)
+$f11_t60 = Add $f11_t38 1
+_ = RegionStore i64x1 1 $f11_t60 %vlen
+Return 1
+End
+End
+%i = Add %i 1
+Br 0
+End
+End
+$f11_lt61 = CmpLt %cnt 127
+$f11_nm62 = MaskNot $f11_lt61
+If $f11_nm62
+Return 0
+End
+$f11_t63 = Mul %cnt 2496
+$f11_t64 = Add 73728 $f11_t63
+$f11_t65 = Shl %cnt 2
+$f11_t66 = Add 128 $f11_t65
+$f11_t67 = Add $f11_t64 0
+_ = Call 4(390720, $f11_t67, %nlen)
+$f11_t68 = Add $f11_t64 256
+_ = Call 4(390976, $f11_t68, %vlen)
+$f11_t69 = Add $f11_t64 1792
+_ = Call 4(392512, $f11_t69, %dlen)
+$f11_t70 = Add $f11_t64 2048
+_ = Call 4(392768, $f11_t70, %plen)
+_ = RegionStore i64x1 1 $f11_t66 %nlen
+$f11_t71 = Add $f11_t66 1
+_ = RegionStore i64x1 1 $f11_t71 %vlen
+$f11_t72 = Add $f11_t66 2
+_ = RegionStore i64x1 1 $f11_t72 %dlen
+$f11_t73 = Add $f11_t66 3
+_ = RegionStore i64x1 1 $f11_t73 %plen
+$f11_t74 = Add %cnt 1
+_ = RegionStore i64x1 1 3 $f11_t74
+End 1
+
+# func 12: _parse_one_set_cookie(i64, i64, i64, i64) -> i64
+$fn_12 = Func 12
+local %soff = 0
+local %slen = 1
+local %ddoff = 2
+local %ddlen = 3
+$f12_t1 = Add %soff %slen
+local %p = 4
+local %semi = 5
+local %eqp = 6
+%p = %soff
+%semi = $f12_t1
+%eqp = -1
+Block
+Loop proof=0
+$f12_lt2 = CmpLt %p $f12_t1
+$f12_nm3 = MaskNot $f12_lt2
+BrIf $f12_nm3 1
+$f12_b4 = RegionLoad u8x1 0 %p
+$f12_bi5 = Cast $f12_b4
+$f12_eq6 = CmpEq $f12_bi5 59
+If $f12_eq6
+%semi = %p
+Br 2
+End
+$f12_eq7 = CmpEq %eqp -1
+$f12_eq8 = CmpEq $f12_bi5 61
+$f12_ma9 = MaskAnd $f12_eq7 $f12_eq8
+If $f12_ma9
+%eqp = %p
+End
+%p = Add %p 1
+Br 0
+End
+End
+$f12_lt10 = CmpLt %eqp 0
+If $f12_lt10
+Return 0
+End
+local %ns = 7
+local %ne = 8
+%ns = %soff
+%ne = %eqp
+Block
+Loop proof=0
+$f12_lt11 = CmpLt %ns %ne
+$f12_nm12 = MaskNot $f12_lt11
+BrIf $f12_nm12 1
+$f12_b13 = RegionLoad u8x1 0 %ns
+$f12_bi14 = Cast $f12_b13
+$f12_cr15 = Call 1($f12_bi14)
+$f12_eq16 = CmpEq $f12_cr15 0
+BrIf $f12_eq16 1
+%ns = Add %ns 1
+Br 0
+End
+End
+Block
+Loop proof=0
+$f12_gt17 = CmpGt %ne %ns
+$f12_nm18 = MaskNot $f12_gt17
+BrIf $f12_nm18 1
+$f12_t19 = Sub %ne 1
+$f12_b20 = RegionLoad u8x1 0 $f12_t19
+$f12_bi21 = Cast $f12_b20
+$f12_cr22 = Call 1($f12_bi21)
+$f12_eq23 = CmpEq $f12_cr22 0
+BrIf $f12_eq23 1
+%ne = Sub %ne 1
+Br 0
+End
+End
+$f12_t24 = Sub %ne %ns
+$f12_gt25 = CmpGt $f12_t24 0
+$f12_nm26 = MaskNot $f12_gt25
+$f12_gt27 = CmpGt $f12_t24 256
+$f12_mo28 = MaskOr $f12_nm26 $f12_gt27
+If $f12_mo28
+Return 0
+End
+local %vs = 9
+local %ve = 10
+%vs = Add %eqp 1
+%ve = %semi
+Block
+Loop proof=0
+$f12_lt29 = CmpLt %vs %ve
+$f12_nm30 = MaskNot $f12_lt29
+BrIf $f12_nm30 1
+$f12_b31 = RegionLoad u8x1 0 %vs
+$f12_bi32 = Cast $f12_b31
+$f12_cr33 = Call 1($f12_bi32)
+$f12_eq34 = CmpEq $f12_cr33 0
+BrIf $f12_eq34 1
+%vs = Add %vs 1
+Br 0
+End
+End
+Block
+Loop proof=0
+$f12_gt35 = CmpGt %ve %vs
+$f12_nm36 = MaskNot $f12_gt35
+BrIf $f12_nm36 1
+$f12_t37 = Sub %ve 1
+$f12_b38 = RegionLoad u8x1 0 $f12_t37
+$f12_bi39 = Cast $f12_b38
+$f12_cr40 = Call 1($f12_bi39)
+$f12_eq41 = CmpEq $f12_cr40 0
+BrIf $f12_eq41 1
+%ve = Sub %ve 1
+Br 0
+End
+End
+$f12_t42 = Sub %ve %vs
+$f12_gt43 = CmpGt $f12_t42 1536
+If $f12_gt43
+Return 0
+End
+_ = Call 4(%ns, 390720, $f12_t24)
+_ = Call 4(%vs, 390976, $f12_t42)
+_ = RegionStore i64x1 1 636 $f12_t24
+_ = RegionStore i64x1 1 637 $f12_t42
+local %use_dd = 11
+%use_dd = %ddlen
+$f12_gt44 = CmpGt %use_dd 256
+If $f12_gt44
+%use_dd = 256
+End
+_ = Call 4(%ddoff, 392512, %use_dd)
+_ = RegionStore i64x1 1 638 %use_dd
+$f12_u8v45 = Cast u8x1 47
+_ = RegionStore u8x1 0 392768 $f12_u8v45
+_ = RegionStore i64x1 1 639 1
+local %ap = 12
+%ap = Add %semi 1
+Block
+Loop proof=0
+$f12_lt46 = CmpLt %ap $f12_t1
+$f12_nm47 = MaskNot $f12_lt46
+BrIf $f12_nm47 1
+local %asemi = 13
+local %aeq = 14
+%asemi = $f12_t1
+%aeq = -1
+local %q = 15
+%q = %ap
+Block
+Loop proof=0
+$f12_lt48 = CmpLt %q $f12_t1
+$f12_nm49 = MaskNot $f12_lt48
+BrIf $f12_nm49 1
+$f12_b50 = RegionLoad u8x1 0 %q
+$f12_bi51 = Cast $f12_b50
+$f12_eq52 = CmpEq $f12_bi51 59
+If $f12_eq52
+%asemi = %q
+Br 2
+End
+$f12_eq53 = CmpEq %aeq -1
+$f12_eq54 = CmpEq $f12_bi51 61
+$f12_ma55 = MaskAnd $f12_eq53 $f12_eq54
+If $f12_ma55
+%aeq = %q
+End
+%q = Add %q 1
+Br 0
+End
+End
+$f12_lt56 = CmpLt %aeq 0
+$f12_nm57 = MaskNot $f12_lt56
+If $f12_nm57
+local %ks = 16
+local %ke = 17
+%ks = %ap
+%ke = %aeq
+Block
+Loop proof=0
+$f12_lt58 = CmpLt %ks %ke
+$f12_nm59 = MaskNot $f12_lt58
+BrIf $f12_nm59 1
+$f12_b60 = RegionLoad u8x1 0 %ks
+$f12_bi61 = Cast $f12_b60
+$f12_cr62 = Call 1($f12_bi61)
+$f12_eq63 = CmpEq $f12_cr62 0
+BrIf $f12_eq63 1
+%ks = Add %ks 1
+Br 0
+End
+End
+Block
+Loop proof=0
+$f12_gt64 = CmpGt %ke %ks
+$f12_nm65 = MaskNot $f12_gt64
+BrIf $f12_nm65 1
+$f12_t66 = Sub %ke 1
+$f12_b67 = RegionLoad u8x1 0 $f12_t66
+$f12_bi68 = Cast $f12_b67
+$f12_cr69 = Call 1($f12_bi68)
+$f12_eq70 = CmpEq $f12_cr69 0
+BrIf $f12_eq70 1
+%ke = Sub %ke 1
+Br 0
+End
+End
+local %avs = 18
+local %ave = 19
+%avs = Add %aeq 1
+%ave = %asemi
+Block
+Loop proof=0
+$f12_lt71 = CmpLt %avs %ave
+$f12_nm72 = MaskNot $f12_lt71
+BrIf $f12_nm72 1
+$f12_b73 = RegionLoad u8x1 0 %avs
+$f12_bi74 = Cast $f12_b73
+$f12_cr75 = Call 1($f12_bi74)
+$f12_eq76 = CmpEq $f12_cr75 0
+BrIf $f12_eq76 1
+%avs = Add %avs 1
+Br 0
+End
+End
+Block
+Loop proof=0
+$f12_gt77 = CmpGt %ave %avs
+$f12_nm78 = MaskNot $f12_gt77
+BrIf $f12_nm78 1
+$f12_t79 = Sub %ave 1
+$f12_b80 = RegionLoad u8x1 0 $f12_t79
+$f12_bi81 = Cast $f12_b80
+$f12_cr82 = Call 1($f12_bi81)
+$f12_eq83 = CmpEq $f12_cr82 0
+BrIf $f12_eq83 1
+%ave = Sub %ave 1
+Br 0
+End
+End
+$f12_t84 = Sub %ke %ks
+$f12_t85 = Sub %ave %avs
+$f12_cr86 = Call 7(%ks, $f12_t84, K_DOMAIN.off, K_DOMAIN.len)
+$f12_eq87 = CmpEq $f12_cr86 1
+If $f12_eq87
+$f12_gt88 = CmpGt $f12_t85 0
+$f12_gt89 = CmpGt $f12_t85 256
+$f12_nm90 = MaskNot $f12_gt89
+$f12_ma91 = MaskAnd $f12_gt88 $f12_nm90
+If $f12_ma91
+_ = Call 4(%avs, 392512, $f12_t85)
+_ = RegionStore i64x1 1 638 $f12_t85
+End
+Else
+$f12_cr92 = Call 7(%ks, $f12_t84, K_PATH.off, K_PATH.len)
+$f12_eq93 = CmpEq $f12_cr92 1
+If $f12_eq93
+$f12_gt94 = CmpGt $f12_t85 0
+$f12_gt95 = CmpGt $f12_t85 448
+$f12_nm96 = MaskNot $f12_gt95
+$f12_ma97 = MaskAnd $f12_gt94 $f12_nm96
+If $f12_ma97
+_ = Call 4(%avs, 392768, $f12_t85)
+_ = RegionStore i64x1 1 639 $f12_t85
+End
+End
+End
+End
+%ap = Add %asemi 1
+Br 0
+End
+End
+$f12_cr98 = Call 11()
+End $f12_cr98
+
+# func 13: _skip_ws(i64, i64) -> i64
+$fn_13 = Func 13
+local %pos = 0
+local %end = 1
+local %p = 2
+%p = %pos
+Block
+Loop proof=0
+$f13_lt1 = CmpLt %p %end
+$f13_nm2 = MaskNot $f13_lt1
+BrIf $f13_nm2 1
+$f13_b3 = RegionLoad u8x1 0 %p
+$f13_bi4 = Cast $f13_b3
+$f13_cr5 = Call 1($f13_bi4)
+$f13_eq6 = CmpEq $f13_cr5 0
+BrIf $f13_eq6 1
+%p = Add %p 1
+Br 0
+End
+End
+End %p
+
+# func 14: _scan_str_end(i64, i64) -> i64
+$fn_14 = Func 14
+local %pos = 0
+local %end = 1
+$f14_lt1 = CmpLt %pos %end
+$f14_nm2 = MaskNot $f14_lt1
+$f14_b3 = RegionLoad u8x1 0 %pos
+$f14_bi4 = Cast $f14_b3
+$f14_eq5 = CmpEq $f14_bi4 34
+$f14_nm6 = MaskNot $f14_eq5
+$f14_mo7 = MaskOr $f14_nm2 $f14_nm6
+If $f14_mo7
+Return -1
+End
+local %p = 2
+%p = Add %pos 1
+Block
+Loop proof=0
+$f14_lt8 = CmpLt %p %end
+$f14_nm9 = MaskNot $f14_lt8
+BrIf $f14_nm9 1
+$f14_b10 = RegionLoad u8x1 0 %p
+$f14_bi11 = Cast $f14_b10
+$f14_eq12 = CmpEq $f14_bi11 92
+If $f14_eq12
+%p = Add %p 2
+Br 1
+End
+$f14_eq13 = CmpEq $f14_bi11 34
+If $f14_eq13
+Return %p
+End
+%p = Add %p 1
+Br 0
+End
+End
+End -1
+
+# func 15: _scan_val_end(i64, i64) -> i64
+$fn_15 = Func 15
+local %pos = 0
+local %end = 1
+$f15_lt1 = CmpLt %pos %end
+$f15_nm2 = MaskNot $f15_lt1
+If $f15_nm2
+Return -1
+End
+$f15_b3 = RegionLoad u8x1 0 %pos
+$f15_bi4 = Cast $f15_b3
+$f15_eq5 = CmpEq $f15_bi4 34
+If $f15_eq5
+$f15_cr6 = Call 14(%pos, %end)
+$f15_lt7 = CmpLt $f15_cr6 0
+If $f15_lt7
+Return -1
+End
+$f15_t8 = Add $f15_cr6 1
+Return $f15_t8
+End
+$f15_eq9 = CmpEq $f15_bi4 123
+$f15_eq10 = CmpEq $f15_bi4 91
+$f15_mo11 = MaskOr $f15_eq9 $f15_eq10
+If $f15_mo11
+local %depth = 2
+local %p = 3
+%depth = 0
+%p = %pos
+Block
+Loop proof=0
+$f15_lt12 = CmpLt %p %end
+$f15_nm13 = MaskNot $f15_lt12
+BrIf $f15_nm13 1
+$f15_b14 = RegionLoad u8x1 0 %p
+$f15_bi15 = Cast $f15_b14
+$f15_eq16 = CmpEq $f15_bi15 34
+If $f15_eq16
+$f15_cr17 = Call 14(%p, %end)
+$f15_lt18 = CmpLt $f15_cr17 0
+If $f15_lt18
+Return -1
+End
+%p = Add $f15_cr17 1
+Br 1
+End
+$f15_eq19 = CmpEq $f15_bi15 123
+$f15_eq20 = CmpEq $f15_bi15 91
+$f15_mo21 = MaskOr $f15_eq19 $f15_eq20
+If $f15_mo21
+%depth = Add %depth 1
+End
+$f15_eq22 = CmpEq $f15_bi15 125
+$f15_eq23 = CmpEq $f15_bi15 93
+$f15_mo24 = MaskOr $f15_eq22 $f15_eq23
+If $f15_mo24
+%depth = Sub %depth 1
+$f15_eq25 = CmpEq %depth 0
+If $f15_eq25
+$f15_t26 = Add %p 1
+Return $f15_t26
+End
+End
+%p = Add %p 1
+Br 0
+End
+End
+Return -1
+End
+local %p2 = 4
+%p2 = %pos
+Block
+Loop proof=0
+$f15_lt27 = CmpLt %p2 %end
+$f15_nm28 = MaskNot $f15_lt27
+BrIf $f15_nm28 1
+$f15_b29 = RegionLoad u8x1 0 %p2
+$f15_bi30 = Cast $f15_b29
+$f15_eq31 = CmpEq $f15_bi30 44
+$f15_eq32 = CmpEq $f15_bi30 125
+$f15_mo33 = MaskOr $f15_eq31 $f15_eq32
+$f15_eq34 = CmpEq $f15_bi30 93
+$f15_cr35 = Call 1($f15_bi30)
+$f15_eq36 = CmpEq $f15_cr35 1
+$f15_mo37 = MaskOr $f15_eq34 $f15_eq36
+$f15_mo38 = MaskOr $f15_mo33 $f15_mo37
+BrIf $f15_mo38 1
+%p2 = Add %p2 1
+Br 0
+End
+End
+End %p2
+
+# func 16: _unescape_json_str(i64, i64, i64, i64) -> i64
+$fn_16 = Func 16
+local %ioff = 0
+local %ilen = 1
+local %doff = 2
+local %dmax = 3
+local %p = 4
+$f16_t1 = Add %ioff %ilen
+local %o = 5
+%p = %ioff
+%o = 0
+Block
+Loop proof=0
+$f16_lt2 = CmpLt %p $f16_t1
+$f16_nm3 = MaskNot $f16_lt2
+BrIf $f16_nm3 1
+$f16_b4 = RegionLoad u8x1 0 %p
+$f16_bi5 = Cast $f16_b4
+$f16_eq6 = CmpEq $f16_bi5 92
+$f16_t7 = Add %p 1
+$f16_lt8 = CmpLt $f16_t7 $f16_t1
+$f16_ma9 = MaskAnd $f16_eq6 $f16_lt8
+If $f16_ma9
+$f16_t10 = Add %p 1
+$f16_b11 = RegionLoad u8x1 0 $f16_t10
+$f16_bi12 = Cast $f16_b11
+$f16_lt13 = CmpLt %o %dmax
+$f16_nm14 = MaskNot $f16_lt13
+If $f16_nm14
+Return -2
+End
+$f16_eq15 = CmpEq $f16_bi12 110
+If $f16_eq15
+$f16_t16 = Add %doff %o
+$f16_u8v17 = Cast u8x1 10
+_ = RegionStore u8x1 0 $f16_t16 $f16_u8v17
+%o = Add %o 1
+%p = Add %p 2
+Br 2
+End
+$f16_eq18 = CmpEq $f16_bi12 114
+If $f16_eq18
+$f16_t19 = Add %doff %o
+$f16_u8v20 = Cast u8x1 13
+_ = RegionStore u8x1 0 $f16_t19 $f16_u8v20
+%o = Add %o 1
+%p = Add %p 2
+Br 2
+End
+$f16_eq21 = CmpEq $f16_bi12 116
+If $f16_eq21
+$f16_t22 = Add %doff %o
+$f16_u8v23 = Cast u8x1 9
+_ = RegionStore u8x1 0 $f16_t22 $f16_u8v23
+%o = Add %o 1
+%p = Add %p 2
+Br 2
+End
+$f16_eq24 = CmpEq $f16_bi12 117
+$f16_t25 = Add %p 6
+$f16_gt26 = CmpGt $f16_t25 $f16_t1
+$f16_nm27 = MaskNot $f16_gt26
+$f16_ma28 = MaskAnd $f16_eq24 $f16_nm27
+If $f16_ma28
+$f16_t29 = Add %p 2
+$f16_b30 = RegionLoad u8x1 0 $f16_t29
+$f16_bi31 = Cast $f16_b30
+$f16_cr32 = Call 3($f16_bi31)
+$f16_t33 = Add %p 3
+$f16_b34 = RegionLoad u8x1 0 $f16_t33
+$f16_bi35 = Cast $f16_b34
+$f16_cr36 = Call 3($f16_bi35)
+$f16_t37 = Add %p 4
+$f16_b38 = RegionLoad u8x1 0 $f16_t37
+$f16_bi39 = Cast $f16_b38
+$f16_cr40 = Call 3($f16_bi39)
+$f16_t41 = Add %p 5
+$f16_b42 = RegionLoad u8x1 0 $f16_t41
+$f16_bi43 = Cast $f16_b42
+$f16_cr44 = Call 3($f16_bi43)
+$f16_t45 = Shl $f16_cr32 12
+$f16_t46 = Shl $f16_cr36 8
+$f16_t47 = Shl $f16_cr40 4
+$f16_t48 = BitOr $f16_t45 $f16_t46
+$f16_t49 = BitOr $f16_t47 $f16_cr44
+$f16_t50 = BitOr $f16_t48 $f16_t49
+$f16_lt51 = CmpLt $f16_t50 128
+If $f16_lt51
+$f16_t52 = Add %doff %o
+$f16_u8v53 = Cast u8x1 $f16_t50
+_ = RegionStore u8x1 0 $f16_t52 $f16_u8v53
+%o = Add %o 1
+Else
+$f16_lt54 = CmpLt $f16_t50 2048
+If $f16_lt54
+$f16_t55 = Add %o 2
+$f16_gt56 = CmpGt $f16_t55 %dmax
+If $f16_gt56
+Return -2
+End
+$f16_t57 = Add %doff %o
+$f16_t58 = ShrU $f16_t50 6
+$f16_t59 = BitOr 192 $f16_t58
+$f16_u8v60 = Cast u8x1 $f16_t59
+_ = RegionStore u8x1 0 $f16_t57 $f16_u8v60
+$f16_t61 = Add %o 1
+$f16_t62 = Add %doff $f16_t61
+$f16_t63 = BitAnd $f16_t50 63
+$f16_t64 = BitOr 128 $f16_t63
+$f16_u8v65 = Cast u8x1 $f16_t64
+_ = RegionStore u8x1 0 $f16_t62 $f16_u8v65
+%o = Add %o 2
+Else
+$f16_t66 = Add %o 3
+$f16_gt67 = CmpGt $f16_t66 %dmax
+If $f16_gt67
+Return -2
+End
+$f16_t68 = ShrU $f16_t50 6
+$f16_t69 = Add %doff %o
+$f16_t70 = ShrU $f16_t50 12
+$f16_t71 = BitOr 224 $f16_t70
+$f16_u8v72 = Cast u8x1 $f16_t71
+_ = RegionStore u8x1 0 $f16_t69 $f16_u8v72
+$f16_t73 = Add %o 1
+$f16_t74 = Add %doff $f16_t73
+$f16_t75 = BitAnd $f16_t68 63
+$f16_t76 = BitOr 128 $f16_t75
+$f16_u8v77 = Cast u8x1 $f16_t76
+_ = RegionStore u8x1 0 $f16_t74 $f16_u8v77
+$f16_t78 = Add %o 2
+$f16_t79 = Add %doff $f16_t78
+$f16_t80 = BitAnd $f16_t50 63
+$f16_t81 = BitOr 128 $f16_t80
+$f16_u8v82 = Cast u8x1 $f16_t81
+_ = RegionStore u8x1 0 $f16_t79 $f16_u8v82
+%o = Add %o 3
+End
+End
+%p = Add %p 6
+Br 2
+End
+$f16_t83 = Add %doff %o
+$f16_u8v84 = Cast u8x1 $f16_bi12
+_ = RegionStore u8x1 0 $f16_t83 $f16_u8v84
+%o = Add %o 1
+%p = Add %p 2
+Br 1
+End
+$f16_lt85 = CmpLt %o %dmax
+$f16_nm86 = MaskNot $f16_lt85
+If $f16_nm86
+Return -2
+End
+$f16_t87 = Add %doff %o
+$f16_u8v88 = Cast u8x1 $f16_bi5
+_ = RegionStore u8x1 0 $f16_t87 $f16_u8v88
+%o = Add %o 1
+%p = Add %p 1
+Br 0
+End
+End
+End %o
+
+# func 17: _escape_json_append(i64, i64, i64, i64) -> i64
+$fn_17 = Func 17
+local %soff = 0
+local %slen = 1
+local %doff = 2
+local %dend = 3
+local %i = 4
+local %o = 5
+%i = 0
+%o = %doff
+Block
+Loop proof=0
+$f17_lt1 = CmpLt %i %slen
+$f17_nm2 = MaskNot $f17_lt1
+BrIf $f17_nm2 1
+$f17_t3 = Add %soff %i
+$f17_b4 = RegionLoad u8x1 0 $f17_t3
+$f17_bi5 = Cast $f17_b4
+$f17_eq6 = CmpEq $f17_bi5 34
+$f17_eq7 = CmpEq $f17_bi5 92
+$f17_mo8 = MaskOr $f17_eq6 $f17_eq7
+If $f17_mo8
+$f17_t9 = Add %o 2
+$f17_gt10 = CmpGt $f17_t9 %dend
+If $f17_gt10
+Return -2
+End
+$f17_u8v11 = Cast u8x1 92
+_ = RegionStore u8x1 0 %o $f17_u8v11
+$f17_t12 = Add %o 1
+$f17_u8v13 = Cast u8x1 $f17_bi5
+_ = RegionStore u8x1 0 $f17_t12 $f17_u8v13
+%o = Add %o 2
+Else
+$f17_lt14 = CmpLt $f17_bi5 32
+If $f17_lt14
+$f17_t15 = Add %o 6
+$f17_gt16 = CmpGt $f17_t15 %dend
+If $f17_gt16
+Return -2
+End
+$f17_u8v17 = Cast u8x1 92
+_ = RegionStore u8x1 0 %o $f17_u8v17
+$f17_t18 = Add %o 1
+$f17_u8v19 = Cast u8x1 117
+_ = RegionStore u8x1 0 $f17_t18 $f17_u8v19
+$f17_t20 = Add %o 2
+$f17_u8v21 = Cast u8x1 48
+_ = RegionStore u8x1 0 $f17_t20 $f17_u8v21
+$f17_t22 = Add %o 3
+$f17_u8v23 = Cast u8x1 48
+_ = RegionStore u8x1 0 $f17_t22 $f17_u8v23
+$f17_t24 = Add %o 4
+$f17_t25 = ShrU $f17_bi5 4
+$f17_t26 = Add HEX_LO.off $f17_t25
+$f17_cb27 = ConstDataLoad u8x1 0 $f17_t26
+$f17_cbi28 = Cast $f17_cb27
+$f17_u8v29 = Cast u8x1 $f17_cbi28
+_ = RegionStore u8x1 0 $f17_t24 $f17_u8v29
+$f17_t30 = Add %o 5
+$f17_t31 = BitAnd $f17_bi5 15
+$f17_t32 = Add HEX_LO.off $f17_t31
+$f17_cb33 = ConstDataLoad u8x1 0 $f17_t32
+$f17_cbi34 = Cast $f17_cb33
+$f17_u8v35 = Cast u8x1 $f17_cbi34
+_ = RegionStore u8x1 0 $f17_t30 $f17_u8v35
+%o = Add %o 6
+Else
+$f17_lt36 = CmpLt %o %dend
+$f17_nm37 = MaskNot $f17_lt36
+If $f17_nm37
+Return -2
+End
+$f17_u8v38 = Cast u8x1 $f17_bi5
+_ = RegionStore u8x1 0 %o $f17_u8v38
+%o = Add %o 1
+End
+End
+%i = Add %i 1
+Br 0
+End
+End
+End %o
+
+# func 18: _parse_cookie_obj(i64, i64, i64, i64) -> i64
+$fn_18 = Func 18
+local %ooff = 0
+local %oend = 1
+local %ddoff = 2
+local %ddlen = 3
+_ = RegionStore i64x1 1 636 0
+_ = RegionStore i64x1 1 637 0
+local %use_dd = 4
+%use_dd = %ddlen
+$f18_gt1 = CmpGt %use_dd 256
+If $f18_gt1
+%use_dd = 256
+End
+_ = Call 4(%ddoff, 392512, %use_dd)
+_ = RegionStore i64x1 1 638 %use_dd
+$f18_u8v2 = Cast u8x1 47
+_ = RegionStore u8x1 0 392768 $f18_u8v2
+_ = RegionStore i64x1 1 639 1
+local %p = 5
+$f18_cr3 = Call 13(%ooff, %oend)
+%p = $f18_cr3
+$f18_lt4 = CmpLt %p %oend
+$f18_nm5 = MaskNot $f18_lt4
+$f18_b6 = RegionLoad u8x1 0 %p
+$f18_bi7 = Cast $f18_b6
+$f18_eq8 = CmpEq $f18_bi7 123
+$f18_nm9 = MaskNot $f18_eq8
+$f18_mo10 = MaskOr $f18_nm5 $f18_nm9
+If $f18_mo10
+Return -5
+End
+$f18_t11 = Add %p 1
+$f18_cr12 = Call 13($f18_t11, %oend)
+%p = $f18_cr12
+Block
+Loop proof=0
+$f18_lt13 = CmpLt %p %oend
+$f18_nm14 = MaskNot $f18_lt13
+BrIf $f18_nm14 1
+$f18_b15 = RegionLoad u8x1 0 %p
+$f18_bi16 = Cast $f18_b15
+$f18_eq17 = CmpEq $f18_bi16 125
+BrIf $f18_eq17 1
+$f18_eq18 = CmpEq $f18_bi16 34
+$f18_nm19 = MaskNot $f18_eq18
+If $f18_nm19
+Return -5
+End
+$f18_cr20 = Call 14(%p, %oend)
+$f18_lt21 = CmpLt $f18_cr20 0
+If $f18_lt21
+Return -5
+End
+$f18_t22 = Add %p 1
+$f18_t23 = Sub $f18_cr20 $f18_t22
+$f18_t24 = Add $f18_cr20 1
+$f18_cr25 = Call 13($f18_t24, %oend)
+$f18_lt26 = CmpLt $f18_cr25 %oend
+$f18_nm27 = MaskNot $f18_lt26
+$f18_b28 = RegionLoad u8x1 0 $f18_cr25
+$f18_bi29 = Cast $f18_b28
+$f18_eq30 = CmpEq $f18_bi29 58
+$f18_nm31 = MaskNot $f18_eq30
+$f18_mo32 = MaskOr $f18_nm27 $f18_nm31
+If $f18_mo32
+Return -5
+End
+$f18_t33 = Add $f18_cr25 1
+$f18_cr34 = Call 13($f18_t33, %oend)
+$f18_cr35 = Call 15($f18_cr34, %oend)
+$f18_lt36 = CmpLt $f18_cr35 0
+If $f18_lt36
+Return -5
+End
+$f18_b37 = RegionLoad u8x1 0 $f18_cr34
+$f18_bi38 = Cast $f18_b37
+$f18_eq39 = CmpEq $f18_bi38 34
+If $f18_eq39
+$f18_t40 = Add $f18_cr34 1
+$f18_t41 = Sub $f18_cr35 1
+$f18_t42 = Sub $f18_t41 $f18_t40
+$f18_cr43 = Call 7($f18_t22, $f18_t23, K_NAME.off, K_NAME.len)
+$f18_eq44 = CmpEq $f18_cr43 1
+$f18_cr45 = Call 7($f18_t22, $f18_t23, K_KEY.off, K_KEY.len)
+$f18_eq46 = CmpEq $f18_cr45 1
+$f18_mo47 = MaskOr $f18_eq44 $f18_eq46
+If $f18_mo47
+$f18_cr48 = Call 16($f18_t40, $f18_t42, 390720, 256)
+$f18_lt49 = CmpLt $f18_cr48 0
+$f18_nm50 = MaskNot $f18_lt49
+If $f18_nm50
+_ = RegionStore i64x1 1 636 $f18_cr48
+End
+Else
+$f18_cr51 = Call 7($f18_t22, $f18_t23, K_VALUE.off, K_VALUE.len)
+$f18_eq52 = CmpEq $f18_cr51 1
+If $f18_eq52
+$f18_cr53 = Call 16($f18_t40, $f18_t42, 390976, 1536)
+$f18_lt54 = CmpLt $f18_cr53 0
+$f18_nm55 = MaskNot $f18_lt54
+If $f18_nm55
+_ = RegionStore i64x1 1 637 $f18_cr53
+End
+Else
+$f18_cr56 = Call 7($f18_t22, $f18_t23, K_DOMAIN.off, K_DOMAIN.len)
+$f18_eq57 = CmpEq $f18_cr56 1
+If $f18_eq57
+$f18_cr58 = Call 16($f18_t40, $f18_t42, 392512, 256)
+$f18_gt59 = CmpGt $f18_cr58 0
+If $f18_gt59
+_ = RegionStore i64x1 1 638 $f18_cr58
+End
+Else
+$f18_cr60 = Call 7($f18_t22, $f18_t23, K_PATH.off, K_PATH.len)
+$f18_eq61 = CmpEq $f18_cr60 1
+If $f18_eq61
+$f18_cr62 = Call 16($f18_t40, $f18_t42, 392768, 448)
+$f18_gt63 = CmpGt $f18_cr62 0
+If $f18_gt63
+_ = RegionStore i64x1 1 639 $f18_cr62
+End
+End
+End
+End
+End
+End
+$f18_cr64 = Call 13($f18_cr35, %oend)
+$f18_lt65 = CmpLt $f18_cr64 %oend
+$f18_nm66 = MaskNot $f18_lt65
+If $f18_nm66
+Return -5
+End
+$f18_b67 = RegionLoad u8x1 0 $f18_cr64
+$f18_bi68 = Cast $f18_b67
+$f18_eq69 = CmpEq $f18_bi68 44
+If $f18_eq69
+$f18_t70 = Add $f18_cr64 1
+$f18_cr71 = Call 13($f18_t70, %oend)
+%p = $f18_cr71
+Br 1
+End
+$f18_eq72 = CmpEq $f18_bi68 125
+If $f18_eq72
+Br 2
+End
+Return -5
+End
+End
+$f18_cr73 = Call 11()
+End $f18_cr73
+
+# func 19: _parse_cookie_array(i64, i64, i64, i64) -> i64
+$fn_19 = Func 19
+local %aoff = 0
+local %aend = 1
+local %ddoff = 2
+local %ddlen = 3
+local %p = 4
+$f19_cr1 = Call 13(%aoff, %aend)
+%p = $f19_cr1
+$f19_lt2 = CmpLt %p %aend
+$f19_nm3 = MaskNot $f19_lt2
+$f19_b4 = RegionLoad u8x1 0 %p
+$f19_bi5 = Cast $f19_b4
+$f19_eq6 = CmpEq $f19_bi5 91
+$f19_nm7 = MaskNot $f19_eq6
+$f19_mo8 = MaskOr $f19_nm3 $f19_nm7
+If $f19_mo8
+Return -5
+End
+$f19_t9 = Add %p 1
+$f19_cr10 = Call 13($f19_t9, %aend)
+%p = $f19_cr10
+Block
+Loop proof=0
+$f19_lt11 = CmpLt %p %aend
+$f19_nm12 = MaskNot $f19_lt11
+BrIf $f19_nm12 1
+$f19_b13 = RegionLoad u8x1 0 %p
+$f19_bi14 = Cast $f19_b13
+$f19_eq15 = CmpEq $f19_bi14 93
+BrIf $f19_eq15 1
+$f19_cr16 = Call 15(%p, %aend)
+$f19_lt17 = CmpLt $f19_cr16 0
+If $f19_lt17
+Return -5
+End
+$f19_cr18 = Call 18(%p, $f19_cr16, %ddoff, %ddlen)
+$f19_lt19 = CmpLt $f19_cr18 0
+If $f19_lt19
+Return $f19_cr18
+End
+$f19_cr20 = Call 13($f19_cr16, %aend)
+$f19_lt21 = CmpLt $f19_cr20 %aend
+$f19_nm22 = MaskNot $f19_lt21
+If $f19_nm22
+Return -5
+End
+$f19_b23 = RegionLoad u8x1 0 $f19_cr20
+$f19_bi24 = Cast $f19_b23
+$f19_eq25 = CmpEq $f19_bi24 44
+If $f19_eq25
+$f19_t26 = Add $f19_cr20 1
+$f19_cr27 = Call 13($f19_t26, %aend)
+%p = $f19_cr27
+Br 1
+End
+$f19_eq28 = CmpEq $f19_bi24 93
+If $f19_eq28
+Br 2
+End
+Return -5
+End
+End
+End 0
+
+# func 20: _match_svc_name(i64, i64) -> i64
+$fn_20 = Func 20
+local %koff = 0
+local %klen = 1
+$f20_cr1 = Call 8(%koff, %klen, K_SVC_1.off, K_SVC_1.len)
+$f20_eq2 = CmpEq $f20_cr1 1
+If $f20_eq2
+Return 1
+End
+$f20_cr3 = Call 8(%koff, %klen, K_SVC_2.off, K_SVC_2.len)
+$f20_eq4 = CmpEq $f20_cr3 1
+If $f20_eq4
+Return 2
+End
+$f20_cr5 = Call 8(%koff, %klen, K_SVC_3.off, K_SVC_3.len)
+$f20_eq6 = CmpEq $f20_cr5 1
+If $f20_eq6
+Return 3
+End
+$f20_cr7 = Call 8(%koff, %klen, K_SVC_4.off, K_SVC_4.len)
+$f20_eq8 = CmpEq $f20_cr7 1
+If $f20_eq8
+Return 4
+End
+$f20_cr9 = Call 8(%koff, %klen, K_SVC_5.off, K_SVC_5.len)
+$f20_eq10 = CmpEq $f20_cr9 1
+If $f20_eq10
+Return 5
+End
+$f20_cr11 = Call 8(%koff, %klen, K_SVC_6.off, K_SVC_6.len)
+$f20_eq12 = CmpEq $f20_cr11 1
+If $f20_eq12
+Return 6
+End
+$f20_cr13 = Call 8(%koff, %klen, K_SVC_7.off, K_SVC_7.len)
+$f20_eq14 = CmpEq $f20_cr13 1
+If $f20_eq14
+Return 7
+End
+$f20_cr15 = Call 8(%koff, %klen, K_SVC_8.off, K_SVC_8.len)
+$f20_eq16 = CmpEq $f20_cr15 1
+If $f20_eq16
+Return 8
+End
+$f20_cr17 = Call 8(%koff, %klen, K_SVC_9.off, K_SVC_9.len)
+$f20_eq18 = CmpEq $f20_cr17 1
+If $f20_eq18
+Return 9
+End
+$f20_cr19 = Call 8(%koff, %klen, K_SVC_10.off, K_SVC_10.len)
+$f20_eq20 = CmpEq $f20_cr19 1
+If $f20_eq20
+Return 10
+End
+$f20_cr21 = Call 8(%koff, %klen, K_SVC_11.off, K_SVC_11.len)
+$f20_eq22 = CmpEq $f20_cr21 1
+If $f20_eq22
+Return 11
+End
+$f20_cr23 = Call 8(%koff, %klen, K_SVC_12.off, K_SVC_12.len)
+$f20_eq24 = CmpEq $f20_cr23 1
+If $f20_eq24
+Return 12
+End
+$f20_cr25 = Call 8(%koff, %klen, K_SVC_13.off, K_SVC_13.len)
+$f20_eq26 = CmpEq $f20_cr25 1
+If $f20_eq26
+Return 13
+End
+$f20_cr27 = Call 8(%koff, %klen, K_SVC_14.off, K_SVC_14.len)
+$f20_eq28 = CmpEq $f20_cr27 1
+If $f20_eq28
+Return 14
+End
+$f20_cr29 = Call 8(%koff, %klen, K_SVC_15.off, K_SVC_15.len)
+$f20_eq30 = CmpEq $f20_cr29 1
+If $f20_eq30
+Return 15
+End
+$f20_cr31 = Call 8(%koff, %klen, K_SVC_16.off, K_SVC_16.len)
+$f20_eq32 = CmpEq $f20_cr31 1
+If $f20_eq32
+Return 16
+End
+End 0
+
+# func 21: _load_service_map_obj(i64, i64) -> i64
+$fn_21 = Func 21
+local %ooff = 0
+local %oend = 1
+local %loaded = 2
+%loaded = 0
+local %p = 3
+$f21_cr1 = Call 13(%ooff, %oend)
+%p = $f21_cr1
+$f21_lt2 = CmpLt %p %oend
+$f21_nm3 = MaskNot $f21_lt2
+$f21_b4 = RegionLoad u8x1 0 %p
+$f21_bi5 = Cast $f21_b4
+$f21_eq6 = CmpEq $f21_bi5 123
+$f21_nm7 = MaskNot $f21_eq6
+$f21_mo8 = MaskOr $f21_nm3 $f21_nm7
+If $f21_mo8
+Return -5
+End
+$f21_t9 = Add %p 1
+$f21_cr10 = Call 13($f21_t9, %oend)
+%p = $f21_cr10
+Block
+Loop proof=0
+$f21_lt11 = CmpLt %p %oend
+$f21_nm12 = MaskNot $f21_lt11
+BrIf $f21_nm12 1
+$f21_b13 = RegionLoad u8x1 0 %p
+$f21_bi14 = Cast $f21_b13
+$f21_eq15 = CmpEq $f21_bi14 125
+BrIf $f21_eq15 1
+$f21_eq16 = CmpEq $f21_bi14 34
+$f21_nm17 = MaskNot $f21_eq16
+If $f21_nm17
+Return -5
+End
+$f21_cr18 = Call 14(%p, %oend)
+$f21_lt19 = CmpLt $f21_cr18 0
+If $f21_lt19
+Return -5
+End
+$f21_t20 = Add %p 1
+$f21_t21 = Sub $f21_cr18 $f21_t20
+$f21_t22 = Add $f21_cr18 1
+$f21_cr23 = Call 13($f21_t22, %oend)
+$f21_lt24 = CmpLt $f21_cr23 %oend
+$f21_nm25 = MaskNot $f21_lt24
+$f21_b26 = RegionLoad u8x1 0 $f21_cr23
+$f21_bi27 = Cast $f21_b26
+$f21_eq28 = CmpEq $f21_bi27 58
+$f21_nm29 = MaskNot $f21_eq28
+$f21_mo30 = MaskOr $f21_nm25 $f21_nm29
+If $f21_mo30
+Return -5
+End
+$f21_t31 = Add $f21_cr23 1
+$f21_cr32 = Call 13($f21_t31, %oend)
+$f21_cr33 = Call 15($f21_cr32, %oend)
+$f21_lt34 = CmpLt $f21_cr33 0
+If $f21_lt34
+Return -5
+End
+$f21_cr35 = Call 20($f21_t20, $f21_t21)
+$f21_gt36 = CmpGt $f21_cr35 0
+If $f21_gt36
+$f21_b37 = RegionLoad u8x1 0 $f21_cr32
+$f21_bi38 = Cast $f21_b37
+$f21_t39 = Sub $f21_cr35 1
+$f21_t40 = Mul $f21_t39 2048
+$f21_t41 = Add 8192 $f21_t40
+$f21_eq42 = CmpEq $f21_bi38 34
+If $f21_eq42
+$f21_t43 = Add $f21_cr32 1
+$f21_t44 = Sub $f21_cr33 1
+$f21_t45 = Add $f21_cr32 1
+$f21_t46 = Sub $f21_t44 $f21_t45
+$f21_cr47 = Call 16($f21_t43, $f21_t46, $f21_t41, 2048)
+$f21_gt48 = CmpGt $f21_cr47 0
+If $f21_gt48
+$f21_t49 = Add 32 $f21_cr35
+_ = RegionStore i64x1 1 $f21_t49 $f21_cr47
+%loaded = Add %loaded 1
+End
+Else
+$f21_eq50 = CmpEq $f21_bi38 91
+If $f21_eq50
+$f21_t51 = Add $f21_cr32 1
+$f21_cr52 = Call 13($f21_t51, $f21_cr33)
+$f21_lt53 = CmpLt $f21_cr52 $f21_cr33
+$f21_b54 = RegionLoad u8x1 0 $f21_cr52
+$f21_bi55 = Cast $f21_b54
+$f21_eq56 = CmpEq $f21_bi55 34
+$f21_ma57 = MaskAnd $f21_lt53 $f21_eq56
+If $f21_ma57
+$f21_cr58 = Call 14($f21_cr52, $f21_cr33)
+$f21_gt59 = CmpGt $f21_cr58 $f21_cr52
+If $f21_gt59
+$f21_t60 = Add $f21_cr52 1
+$f21_t61 = Add $f21_cr52 1
+$f21_t62 = Sub $f21_cr58 $f21_t61
+$f21_cr63 = Call 16($f21_t60, $f21_t62, $f21_t41, 2048)
+$f21_gt64 = CmpGt $f21_cr63 0
+If $f21_gt64
+$f21_t65 = Add 32 $f21_cr35
+_ = RegionStore i64x1 1 $f21_t65 $f21_cr63
+%loaded = Add %loaded 1
+End
+End
+End
+End
+End
+End
+$f21_cr66 = Call 13($f21_cr33, %oend)
+$f21_lt67 = CmpLt $f21_cr66 %oend
+$f21_nm68 = MaskNot $f21_lt67
+If $f21_nm68
+Return -5
+End
+$f21_b69 = RegionLoad u8x1 0 $f21_cr66
+$f21_bi70 = Cast $f21_b69
+$f21_eq71 = CmpEq $f21_bi70 44
+If $f21_eq71
+$f21_t72 = Add $f21_cr66 1
+$f21_cr73 = Call 13($f21_t72, %oend)
+%p = $f21_cr73
+Br 1
+End
+$f21_eq74 = CmpEq $f21_bi70 125
+If $f21_eq74
+Br 2
+End
+Return -5
+End
+End
+End %loaded
+
+# func 22: _load_ws_array(i64, i64) -> i64
+$fn_22 = Func 22
+local %aoff = 0
+local %aend = 1
+local %p = 2
+$f22_cr1 = Call 13(%aoff, %aend)
+%p = $f22_cr1
+$f22_lt2 = CmpLt %p %aend
+$f22_nm3 = MaskNot $f22_lt2
+$f22_b4 = RegionLoad u8x1 0 %p
+$f22_bi5 = Cast $f22_b4
+$f22_eq6 = CmpEq $f22_bi5 91
+$f22_nm7 = MaskNot $f22_eq6
+$f22_mo8 = MaskOr $f22_nm3 $f22_nm7
+If $f22_mo8
+Return -5
+End
+local %cnt = 3
+%cnt = 0
+$f22_t9 = Add %p 1
+$f22_cr10 = Call 13($f22_t9, %aend)
+%p = $f22_cr10
+Block
+Loop proof=0
+$f22_lt11 = CmpLt %p %aend
+$f22_nm12 = MaskNot $f22_lt11
+BrIf $f22_nm12 1
+$f22_b13 = RegionLoad u8x1 0 %p
+$f22_bi14 = Cast $f22_b13
+$f22_eq15 = CmpEq $f22_bi14 93
+BrIf $f22_eq15 1
+$f22_cr16 = Call 15(%p, %aend)
+$f22_lt17 = CmpLt $f22_cr16 0
+If $f22_lt17
+Return -5
+End
+$f22_eq18 = CmpEq $f22_bi14 34
+$f22_lt19 = CmpLt %cnt 16
+$f22_ma20 = MaskAnd $f22_eq18 $f22_lt19
+If $f22_ma20
+$f22_t21 = Mul %cnt 2048
+$f22_t22 = Add 40960 $f22_t21
+$f22_t23 = Add %p 1
+$f22_t24 = Sub $f22_cr16 1
+$f22_t25 = Add %p 1
+$f22_t26 = Sub $f22_t24 $f22_t25
+$f22_cr27 = Call 16($f22_t23, $f22_t26, $f22_t22, 2048)
+$f22_gt28 = CmpGt $f22_cr27 0
+If $f22_gt28
+$f22_t29 = Add 64 %cnt
+_ = RegionStore i64x1 1 $f22_t29 $f22_cr27
+%cnt = Add %cnt 1
+End
+End
+$f22_cr30 = Call 13($f22_cr16, %aend)
+$f22_lt31 = CmpLt $f22_cr30 %aend
+$f22_nm32 = MaskNot $f22_lt31
+If $f22_nm32
+Return -5
+End
+$f22_b33 = RegionLoad u8x1 0 $f22_cr30
+$f22_bi34 = Cast $f22_b33
+$f22_eq35 = CmpEq $f22_bi34 44
+If $f22_eq35
+$f22_t36 = Add $f22_cr30 1
+$f22_cr37 = Call 13($f22_t36, %aend)
+%p = $f22_cr37
+Br 1
+End
+$f22_eq38 = CmpEq $f22_bi34 93
+If $f22_eq38
+Br 2
+End
+Return -5
+End
+End
+_ = RegionStore i64x1 1 4 %cnt
+_ = RegionStore i64x1 1 5 0
+End %cnt
+
+# func 23: zcactx::init() -> i64
+$fn_23 = Func 23
+RegionNew u8x1 0 524288
+RegionNew i64x1 1 2048
+_ = Call 10()
+End 0
+
+# func 24: zcactx::reset() -> i64
+$fn_24 = Func 24
+local %i = 0
+%i = 0
+Block
+Loop proof=0
+$f24_lt1 = CmpLt %i 393216
+$f24_nm2 = MaskNot $f24_lt1
+BrIf $f24_nm2 1
+$f24_u8v3 = Cast u8x1 0
+_ = RegionStore u8x1 0 %i $f24_u8v3
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f24_lt4 = CmpLt %i 640
+$f24_nm5 = MaskNot $f24_lt4
+BrIf $f24_nm5 1
+_ = RegionStore i64x1 1 %i 0
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 10()
+End 0
+
+# func 25: zcactx::set_field(i64, i64, i64) -> i64
+$fn_25 = Func 25
+local %fid = 0
+local %boff = 1
+local %ln = 2
+$f25_cr1 = Call 9(%fid)
+$f25_lt2 = CmpLt $f25_cr1 0
+$f25_lt3 = CmpLt %boff 0
+$f25_lt4 = CmpLt %ln 0
+$f25_t5 = Add %boff %ln
+$f25_gt6 = CmpGt $f25_t5 524288
+$f25_mo7 = MaskOr $f25_lt4 $f25_gt6
+$f25_mo8 = MaskOr $f25_lt3 $f25_mo7
+$f25_mo9 = MaskOr $f25_lt2 $f25_mo8
+If $f25_mo9
+Return -1
+End
+local %foff = 3
+local %fmax = 4
+$f25_soff10 = ShrU $f25_cr1 32
+%foff = BitAnd $f25_soff10 0xffffffff
+%fmax = BitAnd $f25_cr1 0xffffffff
+$f25_gt11 = CmpGt %ln %fmax
+If $f25_gt11
+Return -2
+End
+_ = Call 4(%boff, %foff, %ln)
+$f25_t12 = Add 16 %fid
+_ = RegionStore i64x1 1 $f25_t12 %ln
+End 0
+
+# func 26: zcactx::get_field(i64, i64) -> i64
+$fn_26 = Func 26
+local %fid = 0
+local %doff = 1
+$f26_cr1 = Call 9(%fid)
+$f26_lt2 = CmpLt $f26_cr1 0
+$f26_lt3 = CmpLt %doff 0
+$f26_mo4 = MaskOr $f26_lt2 $f26_lt3
+If $f26_mo4
+Return -1
+End
+local %foff = 2
+local %fmax = 3
+$f26_soff5 = ShrU $f26_cr1 32
+%foff = BitAnd $f26_soff5 0xffffffff
+%fmax = BitAnd $f26_cr1 0xffffffff
+$f26_t6 = Add 16 %fid
+$f26_w7 = RegionLoad i64x1 1 $f26_t6
+$f26_t8 = Add %doff $f26_w7
+$f26_gt9 = CmpGt $f26_t8 524288
+If $f26_gt9
+Return -2
+End
+_ = Call 4(%foff, %doff, $f26_w7)
+End $f26_w7
+
+# func 27: zcactx::cookie_ingest_set_cookie(i64, i64) -> i64
+$fn_27 = Func 27
+local %hspan = 0
+local %dspan = 1
+local %hoff = 2
+local %hlen = 3
+local %doff = 4
+local %dlen = 5
+$f27_soff1 = ShrU %hspan 32
+%hoff = BitAnd $f27_soff1 0xffffffff
+%hlen = BitAnd %hspan 0xffffffff
+$f27_soff2 = ShrU %dspan 32
+%doff = BitAnd $f27_soff2 0xffffffff
+%dlen = BitAnd %dspan 0xffffffff
+$f27_t3 = Add %hoff %hlen
+$f27_gt4 = CmpGt $f27_t3 524288
+$f27_t5 = Add %doff %dlen
+$f27_gt6 = CmpGt $f27_t5 524288
+$f27_mo7 = MaskOr $f27_gt4 $f27_gt6
+If $f27_mo7
+Return -1
+End
+$f27_t8 = Add %hoff %hlen
+local %start = 6
+local %idx = 7
+local %in_q = 8
+local %added = 9
+%start = %hoff
+%idx = %hoff
+%in_q = 0
+%added = 0
+Block
+Loop proof=0
+$f27_lt9 = CmpLt %idx $f27_t8
+$f27_nm10 = MaskNot $f27_lt9
+BrIf $f27_nm10 1
+$f27_b11 = RegionLoad u8x1 0 %idx
+$f27_bi12 = Cast $f27_b11
+$f27_eq13 = CmpEq $f27_bi12 34
+If $f27_eq13
+local %is_esc = 10
+%is_esc = 0
+$f27_gt14 = CmpGt %idx %hoff
+If $f27_gt14
+$f27_t15 = Sub %idx 1
+$f27_b16 = RegionLoad u8x1 0 $f27_t15
+$f27_bi17 = Cast $f27_b16
+$f27_eq18 = CmpEq $f27_bi17 92
+If $f27_eq18
+%is_esc = 1
+End
+End
+$f27_eq19 = CmpEq %is_esc 0
+If $f27_eq19
+%in_q = BitXor %in_q 1
+End
+Else
+$f27_eq20 = CmpEq $f27_bi12 44
+$f27_eq21 = CmpEq %in_q 0
+$f27_ma22 = MaskAnd $f27_eq20 $f27_eq21
+If $f27_ma22
+local %nxt = 11
+%nxt = Add %idx 1
+Block
+Loop proof=0
+$f27_lt23 = CmpLt %nxt $f27_t8
+$f27_nm24 = MaskNot $f27_lt23
+BrIf $f27_nm24 1
+$f27_b25 = RegionLoad u8x1 0 %nxt
+$f27_bi26 = Cast $f27_b25
+$f27_cr27 = Call 1($f27_bi26)
+$f27_eq28 = CmpEq $f27_cr27 0
+BrIf $f27_eq28 1
+%nxt = Add %nxt 1
+Br 0
+End
+End
+local %nstart = 12
+%nstart = %nxt
+Block
+Loop proof=0
+$f27_lt29 = CmpLt %nxt $f27_t8
+$f27_nm30 = MaskNot $f27_lt29
+BrIf $f27_nm30 1
+$f27_b31 = RegionLoad u8x1 0 %nxt
+$f27_bi32 = Cast $f27_b31
+$f27_cr33 = Call 2($f27_bi32)
+$f27_eq34 = CmpEq $f27_cr33 0
+BrIf $f27_eq34 1
+%nxt = Add %nxt 1
+Br 0
+End
+End
+$f27_gt35 = CmpGt %nxt %nstart
+$f27_lt36 = CmpLt %nxt $f27_t8
+$f27_b37 = RegionLoad u8x1 0 %nxt
+$f27_bi38 = Cast $f27_b37
+$f27_eq39 = CmpEq $f27_bi38 61
+$f27_ma40 = MaskAnd $f27_lt36 $f27_eq39
+$f27_ma41 = MaskAnd $f27_gt35 $f27_ma40
+If $f27_ma41
+$f27_t42 = Sub %idx %start
+$f27_cr43 = Call 12(%start, $f27_t42, %doff, %dlen)
+%added = Add %added $f27_cr43
+%start = %nstart
+%idx = %nxt
+End
+End
+End
+%idx = Add %idx 1
+Br 0
+End
+End
+$f27_lt44 = CmpLt %start $f27_t8
+If $f27_lt44
+$f27_t45 = Sub $f27_t8 %start
+$f27_cr46 = Call 12(%start, $f27_t45, %doff, %dlen)
+%added = Add %added $f27_cr46
+End
+End %added
+
+# func 28: zcactx::cookie_load_json(i64) -> i64
+$fn_28 = Func 28
+local %jspan = 0
+local %joff = 1
+local %jlen = 2
+$f28_soff1 = ShrU %jspan 32
+%joff = BitAnd $f28_soff1 0xffffffff
+%jlen = BitAnd %jspan 0xffffffff
+$f28_t2 = Add %joff %jlen
+$f28_gt3 = CmpGt $f28_t2 524288
+If $f28_gt3
+Return -1
+End
+$f28_t4 = Add %joff %jlen
+local %p = 3
+$f28_cr5 = Call 13(%joff, $f28_t4)
+%p = $f28_cr5
+$f28_lt6 = CmpLt %p $f28_t4
+$f28_nm7 = MaskNot $f28_lt6
+If $f28_nm7
+Return -5
+End
+local %def_dom_len = 4
+_ = Call 5(K_ZALO_ME.off, 6528, K_ZALO_ME.len)
+%def_dom_len = K_ZALO_ME.len
+$f28_b8 = RegionLoad u8x1 0 %p
+$f28_bi9 = Cast $f28_b8
+$f28_eq10 = CmpEq $f28_bi9 91
+If $f28_eq10
+$f28_cr11 = Call 19(%p, $f28_t4, 6528, %def_dom_len)
+$f28_lt12 = CmpLt $f28_cr11 0
+If $f28_lt12
+Return $f28_cr11
+End
+$f28_w13 = RegionLoad i64x1 1 3
+Return $f28_w13
+End
+$f28_eq14 = CmpEq $f28_bi9 123
+$f28_nm15 = MaskNot $f28_eq14
+If $f28_nm15
+Return -5
+End
+local %arr_off = 5
+local %arr_end = 6
+%arr_off = -1
+%arr_end = -1
+$f28_t16 = Add %p 1
+$f28_cr17 = Call 13($f28_t16, $f28_t4)
+%p = $f28_cr17
+Block
+Loop proof=0
+$f28_lt18 = CmpLt %p $f28_t4
+$f28_nm19 = MaskNot $f28_lt18
+BrIf $f28_nm19 1
+$f28_b20 = RegionLoad u8x1 0 %p
+$f28_bi21 = Cast $f28_b20
+$f28_eq22 = CmpEq $f28_bi21 125
+BrIf $f28_eq22 1
+$f28_eq23 = CmpEq $f28_bi21 34
+$f28_nm24 = MaskNot $f28_eq23
+If $f28_nm24
+Return -5
+End
+$f28_cr25 = Call 14(%p, $f28_t4)
+$f28_lt26 = CmpLt $f28_cr25 0
+If $f28_lt26
+Return -5
+End
+$f28_t27 = Add %p 1
+$f28_t28 = Sub $f28_cr25 $f28_t27
+$f28_t29 = Add $f28_cr25 1
+$f28_cr30 = Call 13($f28_t29, $f28_t4)
+$f28_lt31 = CmpLt $f28_cr30 $f28_t4
+$f28_nm32 = MaskNot $f28_lt31
+$f28_b33 = RegionLoad u8x1 0 $f28_cr30
+$f28_bi34 = Cast $f28_b33
+$f28_eq35 = CmpEq $f28_bi34 58
+$f28_nm36 = MaskNot $f28_eq35
+$f28_mo37 = MaskOr $f28_nm32 $f28_nm36
+If $f28_mo37
+Return -5
+End
+$f28_t38 = Add $f28_cr30 1
+$f28_cr39 = Call 13($f28_t38, $f28_t4)
+$f28_cr40 = Call 15($f28_cr39, $f28_t4)
+$f28_lt41 = CmpLt $f28_cr40 0
+If $f28_lt41
+Return -5
+End
+$f28_cr42 = Call 7($f28_t27, $f28_t28, K_COOKIES.off, K_COOKIES.len)
+$f28_eq43 = CmpEq $f28_cr42 1
+If $f28_eq43
+%arr_off = $f28_cr39
+%arr_end = $f28_cr40
+Else
+$f28_cr44 = Call 7($f28_t27, $f28_t28, K_URL.off, K_URL.len)
+$f28_eq45 = CmpEq $f28_cr44 1
+$f28_b46 = RegionLoad u8x1 0 $f28_cr39
+$f28_bi47 = Cast $f28_b46
+$f28_eq48 = CmpEq $f28_bi47 34
+$f28_ma49 = MaskAnd $f28_eq45 $f28_eq48
+If $f28_ma49
+$f28_t50 = Add $f28_cr39 1
+$f28_t51 = Sub $f28_cr40 1
+$f28_t52 = Add $f28_cr39 1
+$f28_t53 = Sub $f28_t51 $f28_t52
+$f28_cr54 = Call 16($f28_t50, $f28_t53, 6784, 512)
+$f28_gt55 = CmpGt $f28_cr54 0
+If $f28_gt55
+local %hs = 7
+local %he = 8
+%hs = 6784
+%he = Add 6784 $f28_cr54
+local %sp = 9
+%sp = %hs
+Block
+Loop proof=0
+$f28_t56 = Add %sp 2
+$f28_lt57 = CmpLt $f28_t56 %he
+$f28_nm58 = MaskNot $f28_lt57
+BrIf $f28_nm58 1
+$f28_b59 = RegionLoad u8x1 0 %sp
+$f28_bi60 = Cast $f28_b59
+$f28_eq61 = CmpEq $f28_bi60 58
+$f28_t62 = Add %sp 1
+$f28_b63 = RegionLoad u8x1 0 $f28_t62
+$f28_bi64 = Cast $f28_b63
+$f28_eq65 = CmpEq $f28_bi64 47
+$f28_t66 = Add %sp 2
+$f28_b67 = RegionLoad u8x1 0 $f28_t66
+$f28_bi68 = Cast $f28_b67
+$f28_eq69 = CmpEq $f28_bi68 47
+$f28_ma70 = MaskAnd $f28_eq65 $f28_eq69
+$f28_ma71 = MaskAnd $f28_eq61 $f28_ma70
+If $f28_ma71
+%hs = Add %sp 3
+Br 2
+End
+%sp = Add %sp 1
+Br 0
+End
+End
+local %hp = 10
+%hp = %hs
+Block
+Loop proof=0
+$f28_lt72 = CmpLt %hp %he
+$f28_nm73 = MaskNot $f28_lt72
+BrIf $f28_nm73 1
+$f28_b74 = RegionLoad u8x1 0 %hp
+$f28_bi75 = Cast $f28_b74
+$f28_eq76 = CmpEq $f28_bi75 47
+$f28_eq77 = CmpEq $f28_bi75 58
+$f28_mo78 = MaskOr $f28_eq76 $f28_eq77
+$f28_eq79 = CmpEq $f28_bi75 63
+$f28_eq80 = CmpEq $f28_bi75 35
+$f28_mo81 = MaskOr $f28_eq79 $f28_eq80
+$f28_mo82 = MaskOr $f28_mo78 $f28_mo81
+BrIf $f28_mo82 1
+%hp = Add %hp 1
+Br 0
+End
+End
+$f28_t83 = Sub %hp %hs
+$f28_gt84 = CmpGt $f28_t83 0
+$f28_gt85 = CmpGt $f28_t83 256
+$f28_nm86 = MaskNot $f28_gt85
+$f28_ma87 = MaskAnd $f28_gt84 $f28_nm86
+If $f28_ma87
+_ = Call 4(%hs, 6528, $f28_t83)
+%def_dom_len = $f28_t83
+End
+End
+End
+End
+$f28_cr88 = Call 13($f28_cr40, $f28_t4)
+$f28_lt89 = CmpLt $f28_cr88 $f28_t4
+$f28_nm90 = MaskNot $f28_lt89
+If $f28_nm90
+Return -5
+End
+$f28_b91 = RegionLoad u8x1 0 $f28_cr88
+$f28_bi92 = Cast $f28_b91
+$f28_eq93 = CmpEq $f28_bi92 44
+If $f28_eq93
+$f28_t94 = Add $f28_cr88 1
+$f28_cr95 = Call 13($f28_t94, $f28_t4)
+%p = $f28_cr95
+Br 1
+End
+$f28_eq96 = CmpEq $f28_bi92 125
+If $f28_eq96
+Br 2
+End
+Return -5
+End
+End
+$f28_lt97 = CmpLt %arr_off 0
+If $f28_lt97
+Return -5
+End
+$f28_cr98 = Call 19(%arr_off, %arr_end, 6528, %def_dom_len)
+$f28_lt99 = CmpLt $f28_cr98 0
+If $f28_lt99
+Return $f28_cr98
+End
+$f28_w100 = RegionLoad i64x1 1 3
+End $f28_w100
+
+# func 29: zcactx::cookie_dump_json(i64) -> i64
+$fn_29 = Func 29
+local %doff = 0
+$f29_lt1 = CmpLt %doff 0
+$f29_lt2 = CmpLt %doff 524288
+$f29_nm3 = MaskNot $f29_lt2
+$f29_mo4 = MaskOr $f29_lt1 $f29_nm3
+If $f29_mo4
+Return -1
+End
+local %o = 1
+%o = %doff
+$f29_u8v5 = Cast u8x1 91
+_ = RegionStore u8x1 0 %o $f29_u8v5
+%o = Add %o 1
+$f29_w6 = RegionLoad i64x1 1 3
+local %i = 2
+%i = 0
+Block
+Loop proof=0
+$f29_lt7 = CmpLt %i $f29_w6
+$f29_nm8 = MaskNot $f29_lt7
+BrIf $f29_nm8 1
+$f29_gt9 = CmpGt %i 0
+If $f29_gt9
+$f29_lt10 = CmpLt %o 524288
+$f29_nm11 = MaskNot $f29_lt10
+If $f29_nm11
+Return -2
+End
+$f29_u8v12 = Cast u8x1 44
+_ = RegionStore u8x1 0 %o $f29_u8v12
+%o = Add %o 1
+End
+$f29_t13 = Mul %i 2496
+$f29_t14 = Add 73728 $f29_t13
+$f29_t15 = Shl %i 2
+$f29_t16 = Add 128 $f29_t15
+$f29_w17 = RegionLoad i64x1 1 $f29_t16
+$f29_t18 = Add $f29_t16 1
+$f29_w19 = RegionLoad i64x1 1 $f29_t18
+$f29_t20 = Add $f29_t16 2
+$f29_w21 = RegionLoad i64x1 1 $f29_t20
+$f29_t22 = Add $f29_t16 3
+$f29_w23 = RegionLoad i64x1 1 $f29_t22
+$f29_t24 = Add %o K_JSON_NAME.len
+$f29_gt25 = CmpGt $f29_t24 524288
+If $f29_gt25
+Return -2
+End
+_ = Call 5(K_JSON_NAME.off, %o, K_JSON_NAME.len)
+%o = Add %o K_JSON_NAME.len
+$f29_cr26 = Call 17($f29_t14, $f29_w17, %o, 524288)
+%o = $f29_cr26
+$f29_lt27 = CmpLt %o 0
+If $f29_lt27
+Return %o
+End
+$f29_t28 = Add %o K_JSON_VAL.len
+$f29_gt29 = CmpGt $f29_t28 524288
+If $f29_gt29
+Return -2
+End
+_ = Call 5(K_JSON_VAL.off, %o, K_JSON_VAL.len)
+%o = Add %o K_JSON_VAL.len
+$f29_t30 = Add $f29_t14 256
+$f29_cr31 = Call 17($f29_t30, $f29_w19, %o, 524288)
+%o = $f29_cr31
+$f29_lt32 = CmpLt %o 0
+If $f29_lt32
+Return %o
+End
+$f29_t33 = Add %o K_JSON_DOM.len
+$f29_gt34 = CmpGt $f29_t33 524288
+If $f29_gt34
+Return -2
+End
+_ = Call 5(K_JSON_DOM.off, %o, K_JSON_DOM.len)
+%o = Add %o K_JSON_DOM.len
+$f29_t35 = Add $f29_t14 1792
+$f29_cr36 = Call 17($f29_t35, $f29_w21, %o, 524288)
+%o = $f29_cr36
+$f29_lt37 = CmpLt %o 0
+If $f29_lt37
+Return %o
+End
+$f29_t38 = Add %o K_JSON_PATH.len
+$f29_gt39 = CmpGt $f29_t38 524288
+If $f29_gt39
+Return -2
+End
+_ = Call 5(K_JSON_PATH.off, %o, K_JSON_PATH.len)
+%o = Add %o K_JSON_PATH.len
+$f29_t40 = Add $f29_t14 2048
+$f29_cr41 = Call 17($f29_t40, $f29_w23, %o, 524288)
+%o = $f29_cr41
+$f29_lt42 = CmpLt %o 0
+If $f29_lt42
+Return %o
+End
+$f29_t43 = Add %o K_JSON_END.len
+$f29_gt44 = CmpGt $f29_t43 524288
+If $f29_gt44
+Return -2
+End
+_ = Call 5(K_JSON_END.off, %o, K_JSON_END.len)
+%o = Add %o K_JSON_END.len
+%i = Add %i 1
+Br 0
+End
+End
+$f29_lt45 = CmpLt %o 524288
+$f29_nm46 = MaskNot $f29_lt45
+If $f29_nm46
+Return -2
+End
+$f29_u8v47 = Cast u8x1 93
+_ = RegionStore u8x1 0 %o $f29_u8v47
+%o = Add %o 1
+$f29_t48 = Sub %o %doff
+End $f29_t48
+
+# func 30: zcactx::cookie_build_header(i64, i64, i64) -> i64
+$fn_30 = Func 30
+local %hspan = 0
+local %pspan = 1
+local %doff = 2
+local %hoff = 3
+local %hlen = 4
+local %poff = 5
+local %plen = 6
+$f30_soff1 = ShrU %hspan 32
+%hoff = BitAnd $f30_soff1 0xffffffff
+%hlen = BitAnd %hspan 0xffffffff
+$f30_soff2 = ShrU %pspan 32
+%poff = BitAnd $f30_soff2 0xffffffff
+%plen = BitAnd %pspan 0xffffffff
+$f30_lt3 = CmpLt %doff 0
+$f30_t4 = Add %hoff %hlen
+$f30_gt5 = CmpGt $f30_t4 524288
+$f30_t6 = Add %poff %plen
+$f30_gt7 = CmpGt $f30_t6 524288
+$f30_mo8 = MaskOr $f30_gt5 $f30_gt7
+$f30_mo9 = MaskOr $f30_lt3 $f30_mo8
+If $f30_mo9
+Return -1
+End
+local %o = 7
+%o = %doff
+local %first = 8
+%first = 1
+$f30_w10 = RegionLoad i64x1 1 3
+local %i = 9
+%i = 0
+Block
+Loop proof=0
+$f30_lt11 = CmpLt %i $f30_w10
+$f30_nm12 = MaskNot $f30_lt11
+BrIf $f30_nm12 1
+$f30_t13 = Mul %i 2496
+$f30_t14 = Add 73728 $f30_t13
+$f30_t15 = Shl %i 2
+$f30_t16 = Add 128 $f30_t15
+$f30_w17 = RegionLoad i64x1 1 $f30_t16
+$f30_t18 = Add $f30_t16 1
+$f30_w19 = RegionLoad i64x1 1 $f30_t18
+$f30_t20 = Add $f30_t16 2
+$f30_w21 = RegionLoad i64x1 1 $f30_t20
+$f30_t22 = Add $f30_t16 3
+$f30_w23 = RegionLoad i64x1 1 $f30_t22
+local %dmatch = 10
+%dmatch = 0
+$f30_eq24 = CmpEq %hlen $f30_w21
+If $f30_eq24
+$f30_t25 = Add $f30_t14 1792
+$f30_cr26 = Call 6(%hoff, $f30_t25, $f30_w21, 1)
+%dmatch = $f30_cr26
+Else
+$f30_gt27 = CmpGt %hlen $f30_w21
+If $f30_gt27
+$f30_t28 = Sub %hlen $f30_w21
+$f30_t29 = Sub $f30_t28 1
+$f30_t30 = Add %hoff $f30_t29
+$f30_b31 = RegionLoad u8x1 0 $f30_t30
+$f30_bi32 = Cast $f30_b31
+$f30_eq33 = CmpEq $f30_bi32 46
+If $f30_eq33
+$f30_t34 = Sub %hlen $f30_w21
+$f30_t35 = Add %hoff $f30_t34
+$f30_t36 = Add $f30_t14 1792
+$f30_cr37 = Call 6($f30_t35, $f30_t36, $f30_w21, 1)
+%dmatch = $f30_cr37
+End
+End
+End
+local %pmatch = 11
+%pmatch = 0
+$f30_eq38 = CmpEq %plen 0
+If $f30_eq38
+$f30_eq39 = CmpEq $f30_w23 1
+$f30_t40 = Add $f30_t14 2048
+$f30_b41 = RegionLoad u8x1 0 $f30_t40
+$f30_bi42 = Cast $f30_b41
+$f30_eq43 = CmpEq $f30_bi42 47
+$f30_ma44 = MaskAnd $f30_eq39 $f30_eq43
+If $f30_ma44
+%pmatch = 1
+End
+Else
+$f30_lt45 = CmpLt %plen $f30_w23
+$f30_nm46 = MaskNot $f30_lt45
+If $f30_nm46
+$f30_t47 = Add $f30_t14 2048
+$f30_cr48 = Call 6(%poff, $f30_t47, $f30_w23, 0)
+%pmatch = $f30_cr48
+End
+End
+$f30_eq49 = CmpEq %dmatch 1
+$f30_eq50 = CmpEq %pmatch 1
+$f30_ma51 = MaskAnd $f30_eq49 $f30_eq50
+If $f30_ma51
+local %sep = 12
+%sep = 0
+$f30_eq52 = CmpEq %first 0
+If $f30_eq52
+%sep = 2
+End
+$f30_t53 = Add $f30_w17 $f30_w19
+$f30_t54 = Add $f30_t53 1
+$f30_t55 = Add $f30_t54 %sep
+$f30_t56 = Add %o $f30_t55
+$f30_gt57 = CmpGt $f30_t56 524288
+If $f30_gt57
+Return -2
+End
+$f30_eq58 = CmpEq %first 0
+If $f30_eq58
+$f30_u8v59 = Cast u8x1 59
+_ = RegionStore u8x1 0 %o $f30_u8v59
+$f30_t60 = Add %o 1
+$f30_u8v61 = Cast u8x1 32
+_ = RegionStore u8x1 0 $f30_t60 $f30_u8v61
+%o = Add %o 2
+End
+_ = Call 4($f30_t14, %o, $f30_w17)
+%o = Add %o $f30_w17
+$f30_u8v62 = Cast u8x1 61
+_ = RegionStore u8x1 0 %o $f30_u8v62
+%o = Add %o 1
+$f30_t63 = Add $f30_t14 256
+_ = Call 4($f30_t63, %o, $f30_w19)
+%o = Add %o $f30_w19
+%first = 0
+End
+%i = Add %i 1
+Br 0
+End
+End
+$f30_t64 = Sub %o %doff
+End $f30_t64
+
+# func 31: zcactx::service_map_load_json(i64) -> i64
+$fn_31 = Func 31
+local %jspan = 0
+local %joff = 1
+local %jlen = 2
+$f31_soff1 = ShrU %jspan 32
+%joff = BitAnd $f31_soff1 0xffffffff
+%jlen = BitAnd %jspan 0xffffffff
+$f31_t2 = Add %joff %jlen
+$f31_gt3 = CmpGt $f31_t2 524288
+If $f31_gt3
+Return -1
+End
+$f31_t4 = Add %joff %jlen
+local %p = 3
+$f31_cr5 = Call 13(%joff, $f31_t4)
+%p = $f31_cr5
+$f31_lt6 = CmpLt %p $f31_t4
+$f31_nm7 = MaskNot $f31_lt6
+$f31_b8 = RegionLoad u8x1 0 %p
+$f31_bi9 = Cast $f31_b8
+$f31_eq10 = CmpEq $f31_bi9 123
+$f31_nm11 = MaskNot $f31_eq10
+$f31_mo12 = MaskOr $f31_nm7 $f31_nm11
+If $f31_mo12
+Return -5
+End
+local %total = 4
+%total = 0
+local %smap_found = 5
+%smap_found = 0
+$f31_t13 = Add %p 1
+$f31_cr14 = Call 13($f31_t13, $f31_t4)
+%p = $f31_cr14
+Block
+Loop proof=0
+$f31_lt15 = CmpLt %p $f31_t4
+$f31_nm16 = MaskNot $f31_lt15
+BrIf $f31_nm16 1
+$f31_b17 = RegionLoad u8x1 0 %p
+$f31_bi18 = Cast $f31_b17
+$f31_eq19 = CmpEq $f31_bi18 125
+BrIf $f31_eq19 1
+$f31_eq20 = CmpEq $f31_bi18 34
+$f31_nm21 = MaskNot $f31_eq20
+If $f31_nm21
+Return -5
+End
+$f31_cr22 = Call 14(%p, $f31_t4)
+$f31_lt23 = CmpLt $f31_cr22 0
+If $f31_lt23
+Return -5
+End
+$f31_t24 = Add %p 1
+$f31_t25 = Sub $f31_cr22 $f31_t24
+$f31_t26 = Add $f31_cr22 1
+$f31_cr27 = Call 13($f31_t26, $f31_t4)
+$f31_lt28 = CmpLt $f31_cr27 $f31_t4
+$f31_nm29 = MaskNot $f31_lt28
+$f31_b30 = RegionLoad u8x1 0 $f31_cr27
+$f31_bi31 = Cast $f31_b30
+$f31_eq32 = CmpEq $f31_bi31 58
+$f31_nm33 = MaskNot $f31_eq32
+$f31_mo34 = MaskOr $f31_nm29 $f31_nm33
+If $f31_mo34
+Return -5
+End
+$f31_t35 = Add $f31_cr27 1
+$f31_cr36 = Call 13($f31_t35, $f31_t4)
+$f31_cr37 = Call 15($f31_cr36, $f31_t4)
+$f31_lt38 = CmpLt $f31_cr37 0
+If $f31_lt38
+Return -5
+End
+$f31_cr39 = Call 8($f31_t24, $f31_t25, K_SMAP_V3.off, K_SMAP_V3.len)
+$f31_eq40 = CmpEq $f31_cr39 1
+If $f31_eq40
+$f31_cr41 = Call 21($f31_cr36, $f31_cr37)
+$f31_lt42 = CmpLt $f31_cr41 0
+If $f31_lt42
+Return $f31_cr41
+End
+%total = Add %total $f31_cr41
+%smap_found = 1
+Else
+$f31_cr43 = Call 8($f31_t24, $f31_t25, K_ZPW_WS.off, K_ZPW_WS.len)
+$f31_eq44 = CmpEq $f31_cr43 1
+If $f31_eq44
+$f31_cr45 = Call 22($f31_cr36, $f31_cr37)
+$f31_lt46 = CmpLt $f31_cr45 0
+If $f31_lt46
+Return $f31_cr45
+End
+%total = Add %total $f31_cr45
+End
+End
+$f31_cr47 = Call 13($f31_cr37, $f31_t4)
+$f31_lt48 = CmpLt $f31_cr47 $f31_t4
+$f31_nm49 = MaskNot $f31_lt48
+If $f31_nm49
+Return -5
+End
+$f31_b50 = RegionLoad u8x1 0 $f31_cr47
+$f31_bi51 = Cast $f31_b50
+$f31_eq52 = CmpEq $f31_bi51 44
+If $f31_eq52
+$f31_t53 = Add $f31_cr47 1
+$f31_cr54 = Call 13($f31_t53, $f31_t4)
+%p = $f31_cr54
+Br 1
+End
+$f31_eq55 = CmpEq $f31_bi51 125
+If $f31_eq55
+Br 2
+End
+Return -5
+End
+End
+$f31_eq56 = CmpEq %smap_found 0
+If $f31_eq56
+$f31_cr57 = Call 21(%joff, $f31_t4)
+$f31_lt58 = CmpLt $f31_cr57 0
+If $f31_lt58
+Return $f31_cr57
+End
+%total = Add %total $f31_cr57
+End
+End %total
+
+# func 32: zcactx::service_get_url(i64, i64) -> i64
+$fn_32 = Func 32
+local %sid = 0
+local %doff = 1
+$f32_lt1 = CmpLt %sid 1
+$f32_gt2 = CmpGt %sid 16
+$f32_lt3 = CmpLt %doff 0
+$f32_mo4 = MaskOr $f32_gt2 $f32_lt3
+$f32_mo5 = MaskOr $f32_lt1 $f32_mo4
+If $f32_mo5
+Return -1
+End
+$f32_t6 = Add 32 %sid
+$f32_w7 = RegionLoad i64x1 1 $f32_t6
+$f32_eq8 = CmpEq $f32_w7 0
+If $f32_eq8
+$f32_w9 = RegionLoad i64x1 1 22
+$f32_gt10 = CmpGt $f32_w9 0
+If $f32_gt10
+$f32_t11 = Add %doff $f32_w9
+$f32_gt12 = CmpGt $f32_t11 524288
+If $f32_gt12
+Return -2
+End
+_ = Call 4(3456, %doff, $f32_w9)
+Return $f32_w9
+End
+Return 0
+End
+$f32_t13 = Add %doff $f32_w7
+$f32_gt14 = CmpGt $f32_t13 524288
+If $f32_gt14
+Return -2
+End
+$f32_t15 = Sub %sid 1
+$f32_t16 = Mul $f32_t15 2048
+$f32_t17 = Add 8192 $f32_t16
+_ = Call 4($f32_t17, %doff, $f32_w7)
+End $f32_w7
+
+# func 33: zcactx::ws_next_url(i64) -> i64
+$fn_33 = Func 33
+local %doff = 0
+$f33_lt1 = CmpLt %doff 0
+If $f33_lt1
+Return -1
+End
+$f33_w2 = RegionLoad i64x1 1 4
+$f33_gt3 = CmpGt $f33_w2 0
+$f33_nm4 = MaskNot $f33_gt3
+If $f33_nm4
+Return -1
+End
+$f33_w5 = RegionLoad i64x1 1 5
+$f33_t6 = Rem $f33_w5 $f33_w2
+$f33_t7 = Add $f33_t6 1
+$f33_t8 = Rem $f33_t7 $f33_w2
+_ = RegionStore i64x1 1 5 $f33_t8
+$f33_t9 = Add 64 $f33_t6
+$f33_w10 = RegionLoad i64x1 1 $f33_t9
+$f33_t11 = Add %doff $f33_w10
+$f33_gt12 = CmpGt $f33_t11 524288
+If $f33_gt12
+Return -2
+End
+$f33_t13 = Mul $f33_t6 2048
+$f33_t14 = Add 40960 $f33_t13
+_ = Call 4($f33_t14, %doff, $f33_w10)
+End $f33_w10
+
+output $fn_33

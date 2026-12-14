@@ -1,0 +1,2100 @@
+# zca-rl M1 Parity Test Harness (100% Pure Rul v1.2 Compact .rls)
+# Exercises all exported functions of zca_crypto, zca_context, and zca_http
+# plus memory zeroize invariants for automated bun test verification.
+cap STDIO|NET|FS_READ|CLOCK|FFI|DIVERGE
+default fg=1 pol=simd
+
+import region tls.slots 0
+import region tls.cipher 1
+import region tls.plain 2
+import region tls.str 3
+import region httpc.tx 4
+import region httpc.rx 5
+import region httpc.body 6
+import region httpc.scratch 7
+import region httpc.meta 8
+import region zcac.in 9
+import region zcac.out 10
+import region zcac.key 11
+import region zcac.meta 12
+import region zcactx.buf 13
+import region zcactx.idx 14
+import region zcah.req 15
+import region zcah.resp 16
+import region zcah.meta 17
+export region m1h.arg 18
+export region m1h.io 19
+import func zcac::init 0
+import func zcac::zero_keys 1
+import func zcac::md5_hex 2
+import func zcac::get_sign_key 3
+import func zcac::generate_zalo_uuid 4
+import func zcac::url_encode 5
+import func zcac::url_decode 6
+import func zcac::aes_cbc_encrypt 7
+import func zcac::aes_cbc_decrypt 8
+import func zcac::aes_gcm_encrypt 9
+import func zcac::aes_gcm_decrypt 10
+import func zcac::zlib_inflate 11
+import func zcac::encode_aes_b64 12
+import func zcac::decode_aes_b64 13
+import func zcac::params_encrypt_v2 14
+import func zcac::decrypt_ws_data 15
+import func zcactx::init 16
+import func zcactx::reset 17
+import func zcactx::set_field 18
+import func zcactx::get_field 19
+import func zcactx::cookie_ingest_set_cookie 20
+import func zcactx::cookie_load_json 21
+import func zcactx::cookie_dump_json 22
+import func zcactx::cookie_build_header 23
+import func zcactx::service_map_load_json 24
+import func zcactx::service_get_url 25
+import func zcactx::ws_next_url 26
+import func zcah::init 27
+import func zcah::request_raw 28
+import func zcah::request_encrypted 29
+import func zcah::upload_chunk_multipart 30
+export func m1_harness::main 44
+
+data seg 0 {
+  C_MD5 = hex "6d6435"
+  C_SIGNKEY = hex "7369676e6b6579"
+  C_UUID = hex "75756964"
+  C_URLENC = hex "75726c656e636f6465"
+  C_URLDEC = hex "75726c6465636f6465"
+  C_CBC_ENC = hex "6362635f656e63"
+  C_CBC_DEC = hex "6362635f646563"
+  C_GCM_ENC = hex "67636d5f656e63"
+  C_GCM_DEC = hex "67636d5f646563"
+  C_INFLATE = hex "696e666c617465"
+  C_ENC_AES = hex "656e636f64655f616573"
+  C_DEC_AES = hex "6465636f64655f616573"
+  C_PARAMS_V2 = hex "706172616d735f7632"
+  C_WS_DEC = hex "77735f64656372797074"
+  C_CTX_FIELDS = hex "6374785f6669656c6473"
+  C_CTX_CK = hex "6374785f636f6f6b696573"
+  C_CTX_CKJSON = hex "6374785f636f6f6b69655f6a736f6e"
+  C_CTX_SMAP = hex "6374785f736d6170"
+  C_HTTP_RAW = hex "687474705f726177"
+  C_HTTP_ENC = hex "687474705f656e63"
+  C_HTTP_UP = hex "687474705f75706c6f6164"
+  K_NL = hex "0a"
+  K_OK = hex "4f4b0a"
+  K_TEST_VAL = hex "746573742d7365637265742d6b65792d76616c7565"
+  K_TEST_UA = hex "5a6361526c546573744167656e742f312e30"
+}
+
+proof 2 rule=region_decl target=0 lo=0 hi=256 witness=i64:plain
+proof 3 rule=region_decl target=1 lo=0 hi=1048576 witness=u8:plain
+proof 4 rule=region_decl target=2 lo=0 hi=1048576 witness=u8:plain
+proof 5 rule=region_decl target=3 lo=0 hi=8192 witness=u8:plain
+proof 6 rule=region_decl target=4 lo=0 hi=68157440 witness=u8:plain
+proof 7 rule=region_decl target=5 lo=0 hi=68157440 witness=u8:plain
+proof 8 rule=region_decl target=6 lo=0 hi=67108864 witness=u8:plain
+proof 9 rule=region_decl target=7 lo=0 hi=65536 witness=u8:plain
+proof 10 rule=region_decl target=8 lo=0 hi=64 witness=i64:plain
+proof 11 rule=region_decl target=9 lo=0 hi=16777216 witness=u8:plain
+proof 12 rule=region_decl target=10 lo=0 hi=33554432 witness=u8:plain
+proof 13 rule=region_decl target=11 lo=0 hi=512 witness=u8:plain
+proof 14 rule=region_decl target=12 lo=0 hi=64 witness=i64:plain
+proof 15 rule=region_decl target=13 lo=0 hi=524288 witness=u8:plain
+proof 16 rule=region_decl target=14 lo=0 hi=2048 witness=i64:plain
+proof 17 rule=region_decl target=15 lo=0 hi=33554432 witness=u8:plain
+proof 18 rule=region_decl target=16 lo=0 hi=33554432 witness=u8:plain
+proof 19 rule=region_decl target=17 lo=0 hi=128 witness=i64:plain
+proof 20 rule=region_decl target=18 lo=0 hi=65536 witness=u8:plain
+proof 21 rule=region_decl target=19 lo=0 hi=4194304 witness=u8:plain
+proof 22 rule=func_sig target=0 lo=0 hi=0 witness=i64
+proof 23 rule=func_sig target=1 lo=0 hi=0 witness=i64
+proof 24 rule=func_sig target=2 lo=3 hi=i64,i64,i64 witness=i64
+proof 25 rule=func_sig target=3 lo=3 hi=i64,i64,i64 witness=i64
+proof 26 rule=func_sig target=4 lo=3 hi=i64,i64,i64 witness=i64
+proof 27 rule=func_sig target=5 lo=3 hi=i64,i64,i64 witness=i64
+proof 28 rule=func_sig target=6 lo=3 hi=i64,i64,i64 witness=i64
+proof 29 rule=func_sig target=7 lo=3 hi=i64,i64,i64 witness=i64
+proof 30 rule=func_sig target=8 lo=3 hi=i64,i64,i64 witness=i64
+proof 31 rule=func_sig target=9 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 32 rule=func_sig target=10 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 33 rule=func_sig target=11 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 34 rule=func_sig target=12 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 35 rule=func_sig target=13 lo=3 hi=i64,i64,i64 witness=i64
+proof 36 rule=func_sig target=14 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 37 rule=func_sig target=15 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 38 rule=func_sig target=16 lo=0 hi=0 witness=i64
+proof 39 rule=func_sig target=17 lo=0 hi=0 witness=i64
+proof 40 rule=func_sig target=18 lo=3 hi=i64,i64,i64 witness=i64
+proof 41 rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
+proof 42 rule=func_sig target=20 lo=2 hi=i64,i64 witness=i64
+proof 43 rule=func_sig target=21 lo=1 hi=i64 witness=i64
+proof 44 rule=func_sig target=22 lo=1 hi=i64 witness=i64
+proof 45 rule=func_sig target=23 lo=3 hi=i64,i64,i64 witness=i64
+proof 46 rule=func_sig target=24 lo=1 hi=i64 witness=i64
+proof 47 rule=func_sig target=25 lo=2 hi=i64,i64 witness=i64
+proof 48 rule=func_sig target=26 lo=1 hi=i64 witness=i64
+proof 49 rule=func_sig target=27 lo=0 hi=0 witness=i64
+proof 50 rule=func_sig target=28 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 51 rule=func_sig target=29 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 52 rule=func_sig target=30 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 53 rule=func_sig target=31 lo=0 hi=0 witness=i64
+proof 54 rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
+proof 55 rule=func_sig target=33 lo=0 hi=0 witness=i64
+proof 56 rule=func_sig target=34 lo=1 hi=i64 witness=i64
+proof 57 rule=func_sig target=35 lo=2 hi=i64,i64 witness=i64
+proof 58 rule=func_sig target=36 lo=4 hi=i64,i64,i64,i64 witness=i64
+proof 59 rule=func_sig target=37 lo=2 hi=i64,i64 witness=i64
+proof 60 rule=func_sig target=38 lo=1 hi=i64 witness=i64
+proof 61 rule=func_sig target=39 lo=3 hi=i64,i64,i64 witness=i64
+proof 62 rule=func_sig target=40 lo=2 hi=i64,i64 witness=i64
+proof 63 rule=func_sig target=41 lo=3 hi=i64,i64,i64 witness=i64
+proof 64 rule=func_sig target=42 lo=2 hi=i64,i64 witness=i64
+proof 65 rule=func_sig target=43 lo=2 hi=i64,i64 witness=i64
+proof 66 rule=func_sig target=44 lo=0 hi=0 witness=i64
+proof 67 rule=func_region_effect func=0 slot=9 pre=owned post=owned
+proof 68 rule=func_region_effect func=0 slot=10 pre=owned post=owned
+proof 69 rule=func_region_effect func=0 slot=11 pre=owned post=owned
+proof 70 rule=func_region_effect func=0 slot=12 pre=owned post=owned
+proof 71 rule=func_region_effect func=1 slot=11 pre=owned post=owned
+proof 72 rule=func_region_effect func=1 slot=12 pre=owned post=owned
+proof 73 rule=func_region_effect func=2 slot=9 pre=owned post=owned
+proof 74 rule=func_region_effect func=2 slot=10 pre=owned post=owned
+proof 75 rule=func_region_effect func=2 slot=11 pre=owned post=owned
+proof 76 rule=func_region_effect func=2 slot=12 pre=owned post=owned
+proof 77 rule=func_region_effect func=3 slot=9 pre=owned post=owned
+proof 78 rule=func_region_effect func=3 slot=10 pre=owned post=owned
+proof 79 rule=func_region_effect func=3 slot=11 pre=owned post=owned
+proof 80 rule=func_region_effect func=3 slot=12 pre=owned post=owned
+proof 81 rule=func_region_effect func=4 slot=9 pre=owned post=owned
+proof 82 rule=func_region_effect func=4 slot=10 pre=owned post=owned
+proof 83 rule=func_region_effect func=4 slot=11 pre=owned post=owned
+proof 84 rule=func_region_effect func=4 slot=12 pre=owned post=owned
+proof 85 rule=func_region_effect func=5 slot=9 pre=owned post=owned
+proof 86 rule=func_region_effect func=5 slot=10 pre=owned post=owned
+proof 87 rule=func_region_effect func=6 slot=9 pre=owned post=owned
+proof 88 rule=func_region_effect func=6 slot=10 pre=owned post=owned
+proof 89 rule=func_region_effect func=7 slot=9 pre=owned post=owned
+proof 90 rule=func_region_effect func=7 slot=10 pre=owned post=owned
+proof 91 rule=func_region_effect func=7 slot=11 pre=owned post=owned
+proof 92 rule=func_region_effect func=7 slot=12 pre=owned post=owned
+proof 93 rule=func_region_effect func=8 slot=9 pre=owned post=owned
+proof 94 rule=func_region_effect func=8 slot=10 pre=owned post=owned
+proof 95 rule=func_region_effect func=8 slot=11 pre=owned post=owned
+proof 96 rule=func_region_effect func=8 slot=12 pre=owned post=owned
+proof 97 rule=func_region_effect func=9 slot=9 pre=owned post=owned
+proof 98 rule=func_region_effect func=9 slot=10 pre=owned post=owned
+proof 99 rule=func_region_effect func=9 slot=11 pre=owned post=owned
+proof 100 rule=func_region_effect func=9 slot=12 pre=owned post=owned
+proof 101 rule=func_region_effect func=10 slot=9 pre=owned post=owned
+proof 102 rule=func_region_effect func=10 slot=10 pre=owned post=owned
+proof 103 rule=func_region_effect func=10 slot=11 pre=owned post=owned
+proof 104 rule=func_region_effect func=10 slot=12 pre=owned post=owned
+proof 105 rule=func_region_effect func=11 slot=9 pre=owned post=owned
+proof 106 rule=func_region_effect func=11 slot=10 pre=owned post=owned
+proof 107 rule=func_region_effect func=11 slot=12 pre=owned post=owned
+proof 108 rule=func_region_effect func=12 slot=9 pre=owned post=owned
+proof 109 rule=func_region_effect func=12 slot=10 pre=owned post=owned
+proof 110 rule=func_region_effect func=12 slot=11 pre=owned post=owned
+proof 111 rule=func_region_effect func=12 slot=12 pre=owned post=owned
+proof 112 rule=func_region_effect func=13 slot=9 pre=owned post=owned
+proof 113 rule=func_region_effect func=13 slot=10 pre=owned post=owned
+proof 114 rule=func_region_effect func=13 slot=11 pre=owned post=owned
+proof 115 rule=func_region_effect func=13 slot=12 pre=owned post=owned
+proof 116 rule=func_region_effect func=14 slot=9 pre=owned post=owned
+proof 117 rule=func_region_effect func=14 slot=10 pre=owned post=owned
+proof 118 rule=func_region_effect func=14 slot=11 pre=owned post=owned
+proof 119 rule=func_region_effect func=14 slot=12 pre=owned post=owned
+proof 120 rule=func_region_effect func=15 slot=9 pre=owned post=owned
+proof 121 rule=func_region_effect func=15 slot=10 pre=owned post=owned
+proof 122 rule=func_region_effect func=15 slot=11 pre=owned post=owned
+proof 123 rule=func_region_effect func=15 slot=12 pre=owned post=owned
+proof 124 rule=func_region_effect func=16 slot=13 pre=owned post=owned
+proof 125 rule=func_region_effect func=16 slot=14 pre=owned post=owned
+proof 126 rule=func_region_effect func=17 slot=13 pre=owned post=owned
+proof 127 rule=func_region_effect func=17 slot=14 pre=owned post=owned
+proof 128 rule=func_region_effect func=18 slot=13 pre=owned post=owned
+proof 129 rule=func_region_effect func=18 slot=14 pre=owned post=owned
+proof 130 rule=func_region_effect func=19 slot=13 pre=owned post=owned
+proof 131 rule=func_region_effect func=19 slot=14 pre=owned post=owned
+proof 132 rule=func_region_effect func=20 slot=13 pre=owned post=owned
+proof 133 rule=func_region_effect func=20 slot=14 pre=owned post=owned
+proof 134 rule=func_region_effect func=21 slot=13 pre=owned post=owned
+proof 135 rule=func_region_effect func=21 slot=14 pre=owned post=owned
+proof 136 rule=func_region_effect func=22 slot=13 pre=owned post=owned
+proof 137 rule=func_region_effect func=22 slot=14 pre=owned post=owned
+proof 138 rule=func_region_effect func=23 slot=13 pre=owned post=owned
+proof 139 rule=func_region_effect func=23 slot=14 pre=owned post=owned
+proof 140 rule=func_region_effect func=24 slot=13 pre=owned post=owned
+proof 141 rule=func_region_effect func=24 slot=14 pre=owned post=owned
+proof 142 rule=func_region_effect func=25 slot=13 pre=owned post=owned
+proof 143 rule=func_region_effect func=25 slot=14 pre=owned post=owned
+proof 144 rule=func_region_effect func=26 slot=13 pre=owned post=owned
+proof 145 rule=func_region_effect func=26 slot=14 pre=owned post=owned
+proof 146 rule=func_region_effect func=27 slot=0 pre=owned post=owned
+proof 147 rule=func_region_effect func=27 slot=1 pre=owned post=owned
+proof 148 rule=func_region_effect func=27 slot=2 pre=owned post=owned
+proof 149 rule=func_region_effect func=27 slot=3 pre=owned post=owned
+proof 150 rule=func_region_effect func=27 slot=4 pre=owned post=owned
+proof 151 rule=func_region_effect func=27 slot=5 pre=owned post=owned
+proof 152 rule=func_region_effect func=27 slot=6 pre=owned post=owned
+proof 153 rule=func_region_effect func=27 slot=7 pre=owned post=owned
+proof 154 rule=func_region_effect func=27 slot=8 pre=owned post=owned
+proof 155 rule=func_region_effect func=27 slot=9 pre=owned post=owned
+proof 156 rule=func_region_effect func=27 slot=10 pre=owned post=owned
+proof 157 rule=func_region_effect func=27 slot=11 pre=owned post=owned
+proof 158 rule=func_region_effect func=27 slot=12 pre=owned post=owned
+proof 159 rule=func_region_effect func=27 slot=13 pre=owned post=owned
+proof 160 rule=func_region_effect func=27 slot=14 pre=owned post=owned
+proof 161 rule=func_region_effect func=27 slot=15 pre=owned post=owned
+proof 162 rule=func_region_effect func=27 slot=16 pre=owned post=owned
+proof 163 rule=func_region_effect func=27 slot=17 pre=owned post=owned
+proof 164 rule=func_region_effect func=28 slot=0 pre=owned post=owned
+proof 165 rule=func_region_effect func=28 slot=1 pre=owned post=owned
+proof 166 rule=func_region_effect func=28 slot=2 pre=owned post=owned
+proof 167 rule=func_region_effect func=28 slot=3 pre=owned post=owned
+proof 168 rule=func_region_effect func=28 slot=4 pre=owned post=owned
+proof 169 rule=func_region_effect func=28 slot=5 pre=owned post=owned
+proof 170 rule=func_region_effect func=28 slot=6 pre=owned post=owned
+proof 171 rule=func_region_effect func=28 slot=7 pre=owned post=owned
+proof 172 rule=func_region_effect func=28 slot=8 pre=owned post=owned
+proof 173 rule=func_region_effect func=28 slot=9 pre=owned post=owned
+proof 174 rule=func_region_effect func=28 slot=10 pre=owned post=owned
+proof 175 rule=func_region_effect func=28 slot=11 pre=owned post=owned
+proof 176 rule=func_region_effect func=28 slot=12 pre=owned post=owned
+proof 177 rule=func_region_effect func=28 slot=13 pre=owned post=owned
+proof 178 rule=func_region_effect func=28 slot=14 pre=owned post=owned
+proof 179 rule=func_region_effect func=28 slot=15 pre=owned post=owned
+proof 180 rule=func_region_effect func=28 slot=16 pre=owned post=owned
+proof 181 rule=func_region_effect func=28 slot=17 pre=owned post=owned
+proof 182 rule=func_region_effect func=29 slot=0 pre=owned post=owned
+proof 183 rule=func_region_effect func=29 slot=1 pre=owned post=owned
+proof 184 rule=func_region_effect func=29 slot=2 pre=owned post=owned
+proof 185 rule=func_region_effect func=29 slot=3 pre=owned post=owned
+proof 186 rule=func_region_effect func=29 slot=4 pre=owned post=owned
+proof 187 rule=func_region_effect func=29 slot=5 pre=owned post=owned
+proof 188 rule=func_region_effect func=29 slot=6 pre=owned post=owned
+proof 189 rule=func_region_effect func=29 slot=7 pre=owned post=owned
+proof 190 rule=func_region_effect func=29 slot=8 pre=owned post=owned
+proof 191 rule=func_region_effect func=29 slot=9 pre=owned post=owned
+proof 192 rule=func_region_effect func=29 slot=10 pre=owned post=owned
+proof 193 rule=func_region_effect func=29 slot=11 pre=owned post=owned
+proof 194 rule=func_region_effect func=29 slot=12 pre=owned post=owned
+proof 195 rule=func_region_effect func=29 slot=13 pre=owned post=owned
+proof 196 rule=func_region_effect func=29 slot=14 pre=owned post=owned
+proof 197 rule=func_region_effect func=29 slot=15 pre=owned post=owned
+proof 198 rule=func_region_effect func=29 slot=16 pre=owned post=owned
+proof 199 rule=func_region_effect func=29 slot=17 pre=owned post=owned
+proof 200 rule=func_region_effect func=30 slot=0 pre=owned post=owned
+proof 201 rule=func_region_effect func=30 slot=1 pre=owned post=owned
+proof 202 rule=func_region_effect func=30 slot=2 pre=owned post=owned
+proof 203 rule=func_region_effect func=30 slot=3 pre=owned post=owned
+proof 204 rule=func_region_effect func=30 slot=4 pre=owned post=owned
+proof 205 rule=func_region_effect func=30 slot=5 pre=owned post=owned
+proof 206 rule=func_region_effect func=30 slot=6 pre=owned post=owned
+proof 207 rule=func_region_effect func=30 slot=7 pre=owned post=owned
+proof 208 rule=func_region_effect func=30 slot=8 pre=owned post=owned
+proof 209 rule=func_region_effect func=30 slot=9 pre=owned post=owned
+proof 210 rule=func_region_effect func=30 slot=10 pre=owned post=owned
+proof 211 rule=func_region_effect func=30 slot=11 pre=owned post=owned
+proof 212 rule=func_region_effect func=30 slot=12 pre=owned post=owned
+proof 213 rule=func_region_effect func=30 slot=13 pre=owned post=owned
+proof 214 rule=func_region_effect func=30 slot=14 pre=owned post=owned
+proof 215 rule=func_region_effect func=30 slot=15 pre=owned post=owned
+proof 216 rule=func_region_effect func=30 slot=16 pre=owned post=owned
+proof 217 rule=func_region_effect func=30 slot=17 pre=owned post=owned
+proof 218 rule=func_region_effect func=31 slot=19 pre=owned post=owned
+proof 219 rule=func_region_effect func=32 slot=19 pre=owned post=owned
+proof 220 rule=func_region_effect func=33 slot=18 pre=owned post=owned
+proof 221 rule=func_region_effect func=34 slot=18 pre=owned post=owned
+proof 222 rule=func_region_effect func=35 slot=18 pre=owned post=owned
+proof 223 rule=func_region_effect func=36 slot=18 pre=owned post=owned
+proof 224 rule=func_region_effect func=37 slot=18 pre=owned post=owned
+proof 225 rule=func_region_effect func=38 slot=none pre=owned post=owned
+proof 226 rule=func_region_effect func=39 slot=11 pre=owned post=owned
+proof 227 rule=func_region_effect func=39 slot=18 pre=owned post=owned
+proof 228 rule=func_region_effect func=40 slot=11 pre=owned post=owned
+proof 229 rule=func_region_effect func=41 slot=9 pre=owned post=owned
+proof 230 rule=func_region_effect func=41 slot=19 pre=owned post=owned
+proof 231 rule=func_region_effect func=42 slot=10 pre=owned post=owned
+proof 232 rule=func_region_effect func=43 slot=13 pre=owned post=owned
+proof 233 rule=func_region_effect func=44 slot=0 pre=owned post=owned
+proof 234 rule=func_region_effect func=44 slot=1 pre=owned post=owned
+proof 235 rule=func_region_effect func=44 slot=2 pre=owned post=owned
+proof 236 rule=func_region_effect func=44 slot=3 pre=owned post=owned
+proof 237 rule=func_region_effect func=44 slot=4 pre=owned post=owned
+proof 238 rule=func_region_effect func=44 slot=5 pre=owned post=owned
+proof 239 rule=func_region_effect func=44 slot=6 pre=owned post=owned
+proof 240 rule=func_region_effect func=44 slot=7 pre=owned post=owned
+proof 241 rule=func_region_effect func=44 slot=8 pre=owned post=owned
+proof 242 rule=func_region_effect func=44 slot=9 pre=owned post=owned
+proof 243 rule=func_region_effect func=44 slot=10 pre=owned post=owned
+proof 244 rule=func_region_effect func=44 slot=11 pre=owned post=owned
+proof 245 rule=func_region_effect func=44 slot=12 pre=owned post=owned
+proof 246 rule=func_region_effect func=44 slot=13 pre=owned post=owned
+proof 247 rule=func_region_effect func=44 slot=14 pre=owned post=owned
+proof 248 rule=func_region_effect func=44 slot=15 pre=owned post=owned
+proof 249 rule=func_region_effect func=44 slot=16 pre=owned post=owned
+proof 250 rule=func_region_effect func=44 slot=17 pre=owned post=owned
+proof 251 rule=func_region_effect func=44 slot=18 pre=owned post=owned
+proof 252 rule=func_region_effect func=44 slot=19 pre=owned post=owned
+
+# func 31: _read_stdin_to_io() -> i64
+$fn_31 = Func 31
+local %tot = 0
+%tot = 0
+Block
+Loop proof=0
+$f31_t1 = Add %tot 65536
+$f31_need2 = Add $f31_t1 0
+$f31_gtmax3 = CmpGt $f31_need2 4194304
+If $f31_gtmax3
+Return -2
+End
+$f31_rlen4 = RegionLen 19
+$f31_ltcur5 = CmpLt $f31_rlen4 $f31_need2
+If $f31_ltcur5
+$f31_diff6 = Sub $f31_need2 $f31_rlen4
+$f31_dpad7 = Add $f31_diff6 65535
+$f31_ddiv8 = Div $f31_dpad7 65536
+$f31_drnd9 = Mul $f31_ddiv8 65536
+$f31_rem10 = Sub 4194304 $f31_rlen4
+$f31_over11 = CmpGt $f31_drnd9 $f31_rem10
+If $f31_over11
+_ = RegionGrow 19 $f31_rem10
+Else
+_ = RegionGrow 19 $f31_drnd9
+End
+End
+$f31_rd12 = SysRead 0 19 %tot 65536
+$f31_gt13 = CmpGt $f31_rd12 0
+$f31_nm14 = MaskNot $f31_gt13
+BrIf $f31_nm14 1
+%tot = Add %tot $f31_rd12
+Br 0
+End
+End
+End %tot
+
+# func 32: _write_stdout_io(i64, i64) -> i64
+$fn_32 = Func 32
+local %off = 0
+local %ln = 1
+$f32_gt1 = CmpGt %ln 0
+If $f32_gt1
+_ = SysWrite 1 19 %off %ln
+End
+End 0
+
+# func 33: _write_nl() -> i64
+$fn_33 = Func 33
+$f33_u8v1 = Cast u8x1 10
+_ = RegionStore u8x1 18 65000 $f33_u8v1
+_ = SysWrite 1 18 65000 1
+End 0
+
+# func 34: _write_i64_line(i64) -> i64
+$fn_34 = Func 34
+local %val = 0
+local %v = 1
+local %o = 2
+local %neg = 3
+%v = %val
+%neg = 0
+%o = 65100
+$f34_lt1 = CmpLt %v 0
+If $f34_lt1
+$f34_u8v2 = Cast u8x1 45
+_ = RegionStore u8x1 18 %o $f34_u8v2
+%o = Add %o 1
+%v = Sub 0 %v
+End
+local %dstart = 4
+%dstart = %o
+$f34_eq3 = CmpEq %v 0
+If $f34_eq3
+$f34_u8v4 = Cast u8x1 48
+_ = RegionStore u8x1 18 %o $f34_u8v4
+%o = Add %o 1
+Else
+Block
+Loop proof=0
+$f34_gt5 = CmpGt %v 0
+$f34_nm6 = MaskNot $f34_gt5
+BrIf $f34_nm6 1
+$f34_t7 = Rem %v 10
+$f34_t8 = Add 48 $f34_t7
+$f34_u8v9 = Cast u8x1 $f34_t8
+_ = RegionStore u8x1 18 %o $f34_u8v9
+%v = Div %v 10
+%o = Add %o 1
+Br 0
+End
+End
+local %l = 5
+local %r = 6
+%l = %dstart
+%r = Sub %o 1
+Block
+Loop proof=0
+$f34_lt10 = CmpLt %l %r
+$f34_nm11 = MaskNot $f34_lt10
+BrIf $f34_nm11 1
+$f34_b12 = RegionLoad u8x1 18 %l
+$f34_bi13 = Cast $f34_b12
+$f34_b14 = RegionLoad u8x1 18 %r
+$f34_bi15 = Cast $f34_b14
+$f34_u8v16 = Cast u8x1 $f34_bi15
+_ = RegionStore u8x1 18 %l $f34_u8v16
+$f34_u8v17 = Cast u8x1 $f34_bi13
+_ = RegionStore u8x1 18 %r $f34_u8v17
+%l = Add %l 1
+%r = Sub %r 1
+Br 0
+End
+End
+End
+$f34_u8v18 = Cast u8x1 10
+_ = RegionStore u8x1 18 %o $f34_u8v18
+%o = Add %o 1
+$f34_t19 = Sub %o 65100
+_ = SysWrite 1 18 65100 $f34_t19
+End 0
+
+# func 35: _get_arg(i64, i64) -> i64
+$fn_35 = Func 35
+local %idx = 0
+local %doff = 1
+$f35_av1 = SysArgv %idx 18 %doff 4096
+End $f35_av1
+
+# func 36: _eq_arg_const(i64, i64, i64, i64) -> i64
+$fn_36 = Func 36
+local %off = 0
+local %ln = 1
+local %soff = 2
+local %slen = 3
+$f36_eq1 = CmpEq %ln %slen
+$f36_nm2 = MaskNot $f36_eq1
+If $f36_nm2
+Return 0
+End
+local %i = 4
+%i = 0
+Block
+Loop proof=0
+$f36_lt3 = CmpLt %i %ln
+$f36_nm4 = MaskNot $f36_lt3
+BrIf $f36_nm4 1
+$f36_t5 = Add %off %i
+$f36_b6 = RegionLoad u8x1 18 $f36_t5
+$f36_bi7 = Cast $f36_b6
+$f36_t8 = Add %soff %i
+$f36_cb9 = ConstDataLoad u8x1 0 $f36_t8
+$f36_cbi10 = Cast $f36_cb9
+$f36_eq11 = CmpEq $f36_bi7 $f36_cbi10
+$f36_nm12 = MaskNot $f36_eq11
+If $f36_nm12
+Return 0
+End
+%i = Add %i 1
+Br 0
+End
+End
+End 1
+
+# func 37: _parse_i64_arg(i64, i64) -> i64
+$fn_37 = Func 37
+local %off = 0
+local %ln = 1
+local %neg = 2
+local %i = 3
+local %acc = 4
+%neg = 0
+%i = 0
+%acc = 0
+$f37_gt1 = CmpGt %ln 0
+$f37_b2 = RegionLoad u8x1 18 %off
+$f37_bi3 = Cast $f37_b2
+$f37_eq4 = CmpEq $f37_bi3 45
+$f37_ma5 = MaskAnd $f37_gt1 $f37_eq4
+If $f37_ma5
+%neg = 1
+%i = 1
+End
+Block
+Loop proof=0
+$f37_lt6 = CmpLt %i %ln
+$f37_nm7 = MaskNot $f37_lt6
+BrIf $f37_nm7 1
+$f37_t8 = Add %off %i
+$f37_b9 = RegionLoad u8x1 18 $f37_t8
+$f37_bi10 = Cast $f37_b9
+$f37_lt11 = CmpLt $f37_bi10 48
+$f37_gt12 = CmpGt $f37_bi10 57
+$f37_mo13 = MaskOr $f37_lt11 $f37_gt12
+BrIf $f37_mo13 1
+$f37_t14 = Mul %acc 10
+$f37_t15 = Sub $f37_bi10 48
+%acc = Add $f37_t14 $f37_t15
+%i = Add %i 1
+Br 0
+End
+End
+$f37_eq16 = CmpEq %neg 1
+If $f37_eq16
+$f37_t17 = Sub 0 %acc
+Return $f37_t17
+End
+End %acc
+
+# func 38: _hex_val(i64) -> i64
+$fn_38 = Func 38
+local %ch = 0
+$f38_lt1 = CmpLt %ch 48
+$f38_nm2 = MaskNot $f38_lt1
+$f38_gt3 = CmpGt %ch 57
+$f38_nm4 = MaskNot $f38_gt3
+$f38_ma5 = MaskAnd $f38_nm2 $f38_nm4
+If $f38_ma5
+$f38_t6 = Sub %ch 48
+Return $f38_t6
+End
+$f38_lt7 = CmpLt %ch 65
+$f38_nm8 = MaskNot $f38_lt7
+$f38_gt9 = CmpGt %ch 70
+$f38_nm10 = MaskNot $f38_gt9
+$f38_ma11 = MaskAnd $f38_nm8 $f38_nm10
+If $f38_ma11
+$f38_t12 = Sub %ch 55
+Return $f38_t12
+End
+$f38_lt13 = CmpLt %ch 97
+$f38_nm14 = MaskNot $f38_lt13
+$f38_gt15 = CmpGt %ch 102
+$f38_nm16 = MaskNot $f38_gt15
+$f38_ma17 = MaskAnd $f38_nm14 $f38_nm16
+If $f38_ma17
+$f38_t18 = Sub %ch 87
+Return $f38_t18
+End
+End 0
+
+# func 39: _hex_arg_to_key(i64, i64, i64) -> i64
+$fn_39 = Func 39
+local %aoff = 0
+local %alen = 1
+local %koff = 2
+$f39_t1 = Div %alen 2
+local %i = 3
+%i = 0
+Block
+Loop proof=0
+$f39_lt2 = CmpLt %i $f39_t1
+$f39_nm3 = MaskNot $f39_lt2
+BrIf $f39_nm3 1
+$f39_t4 = Shl %i 1
+$f39_t5 = Add %aoff $f39_t4
+$f39_b6 = RegionLoad u8x1 18 $f39_t5
+$f39_bi7 = Cast $f39_b6
+$f39_cr8 = Call 38($f39_bi7)
+$f39_t9 = Add $f39_t4 1
+$f39_t10 = Add %aoff $f39_t9
+$f39_b11 = RegionLoad u8x1 18 $f39_t10
+$f39_bi12 = Cast $f39_b11
+$f39_cr13 = Call 38($f39_bi12)
+$f39_t14 = Add %koff %i
+$f39_t15 = Shl $f39_cr8 4
+$f39_t16 = BitOr $f39_t15 $f39_cr13
+$f39_u8v17 = Cast u8x1 $f39_t16
+_ = RegionStore u8x1 11 $f39_t14 $f39_u8v17
+%i = Add %i 1
+Br 0
+End
+End
+End $f39_t1
+
+# func 40: _assert_key_zero(i64, i64) -> i64
+$fn_40 = Func 40
+local %off = 0
+local %ln = 1
+local %i = 2
+%i = 0
+Block
+Loop proof=0
+$f40_lt1 = CmpLt %i %ln
+$f40_nm2 = MaskNot $f40_lt1
+BrIf $f40_nm2 1
+$f40_t3 = Add %off %i
+$f40_b4 = RegionLoad u8x1 11 $f40_t3
+$f40_bi5 = Cast $f40_b4
+$f40_eq6 = CmpEq $f40_bi5 0
+$f40_nm7 = MaskNot $f40_eq6
+If $f40_nm7
+SysExit 50
+End
+%i = Add %i 1
+Br 0
+End
+End
+End 0
+
+# func 41: _copy_io_to_zcacin(i64, i64, i64) -> i64
+$fn_41 = Func 41
+local %ioff = 0
+local %doff = 1
+local %ln = 2
+$f41_t1 = Add %doff %ln
+$f41_need2 = Add $f41_t1 0
+$f41_gtmax3 = CmpGt $f41_need2 16777216
+If $f41_gtmax3
+Return -2
+End
+$f41_rlen4 = RegionLen 9
+$f41_ltcur5 = CmpLt $f41_rlen4 $f41_need2
+If $f41_ltcur5
+$f41_diff6 = Sub $f41_need2 $f41_rlen4
+$f41_dpad7 = Add $f41_diff6 65535
+$f41_ddiv8 = Div $f41_dpad7 65536
+$f41_drnd9 = Mul $f41_ddiv8 65536
+$f41_rem10 = Sub 16777216 $f41_rlen4
+$f41_over11 = CmpGt $f41_drnd9 $f41_rem10
+If $f41_over11
+_ = RegionGrow 9 $f41_rem10
+Else
+_ = RegionGrow 9 $f41_drnd9
+End
+End
+local %i = 3
+%i = 0
+Block
+Loop proof=0
+$f41_lt12 = CmpLt %i %ln
+$f41_nm13 = MaskNot $f41_lt12
+BrIf $f41_nm13 1
+$f41_t14 = Add %doff %i
+$f41_t15 = Add %ioff %i
+$f41_b16 = RegionLoad u8x1 19 $f41_t15
+$f41_bi17 = Cast $f41_b16
+$f41_u8v18 = Cast u8x1 $f41_bi17
+_ = RegionStore u8x1 9 $f41_t14 $f41_u8v18
+%i = Add %i 1
+Br 0
+End
+End
+End 0
+
+# func 42: _write_zcacout(i64, i64) -> i64
+$fn_42 = Func 42
+local %off = 0
+local %ln = 1
+$f42_gt1 = CmpGt %ln 0
+If $f42_gt1
+_ = SysWrite 1 10 %off %ln
+End
+End 0
+
+# func 43: _write_ctxbuf(i64, i64) -> i64
+$fn_43 = Func 43
+local %off = 0
+local %ln = 1
+$f43_gt1 = CmpGt %ln 0
+If $f43_gt1
+_ = SysWrite 1 13 %off %ln
+End
+End 0
+
+# func 44: m1_harness::main() -> i64
+$fn_44 = Func 44
+RegionNew u8x1 18 65536
+RegionNew u8x1 19 65536
+_ = Call zcac::init()
+_ = Call zcactx::init()
+_ = Call zcah::init()
+$f44_argc1 = SysArgc
+$f44_lt2 = CmpLt $f44_argc1 1
+If $f44_lt2
+SysExit 2
+Return 2
+End
+$f44_cr3 = Call 35(0, 0)
+local %i = 0
+$f44_cr4 = Call 36(0, $f44_cr3, C_MD5.off, C_MD5.len)
+$f44_eq5 = CmpEq $f44_cr4 1
+If $f44_eq5
+$f44_cr6 = Call 31()
+_ = Call 41(0, 0, $f44_cr6)
+$f44_cr7 = Call zcac::md5_hex(0, $f44_cr6, 0)
+$f44_lt8 = CmpLt $f44_cr7 0
+If $f44_lt8
+$f44_t9 = Sub 0 $f44_cr7
+SysExit $f44_t9
+Return $f44_t9
+End
+_ = Call 42(0, $f44_cr7)
+SysExit 0
+Return 0
+End
+$f44_cr10 = Call 36(0, $f44_cr3, C_SIGNKEY.off, C_SIGNKEY.len)
+$f44_eq11 = CmpEq $f44_cr10 1
+If $f44_eq11
+$f44_cr12 = Call 35(1, 4096)
+$f44_cr13 = Call 31()
+$f44_t14 = Add 512 $f44_cr13
+$f44_need15 = Add $f44_t14 0
+$f44_gtmax16 = CmpGt $f44_need15 16777216
+If $f44_gtmax16
+SysExit -2
+Return -2
+End
+$f44_rlen17 = RegionLen 9
+$f44_ltcur18 = CmpLt $f44_rlen17 $f44_need15
+If $f44_ltcur18
+$f44_diff19 = Sub $f44_need15 $f44_rlen17
+$f44_dpad20 = Add $f44_diff19 65535
+$f44_ddiv21 = Div $f44_dpad20 65536
+$f44_drnd22 = Mul $f44_ddiv21 65536
+$f44_rem23 = Sub 16777216 $f44_rlen17
+$f44_over24 = CmpGt $f44_drnd22 $f44_rem23
+If $f44_over24
+_ = RegionGrow 9 $f44_rem23
+Else
+_ = RegionGrow 9 $f44_drnd22
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt25 = CmpLt %i $f44_cr12
+$f44_nm26 = MaskNot $f44_lt25
+BrIf $f44_nm26 1
+$f44_t27 = Add 4096 %i
+$f44_b28 = RegionLoad u8x1 18 $f44_t27
+$f44_bi29 = Cast $f44_b28
+$f44_u8v30 = Cast u8x1 $f44_bi29
+_ = RegionStore u8x1 9 %i $f44_u8v30
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 41(0, 512, $f44_cr13)
+$f44_po31 = BitAnd 0 0xffffffff
+$f44_pos32 = Shl $f44_po31 32
+$f44_pl33 = BitAnd $f44_cr12 0xffffffff
+$f44_span34 = BitOr $f44_pos32 $f44_pl33
+$f44_po35 = BitAnd 512 0xffffffff
+$f44_pos36 = Shl $f44_po35 32
+$f44_pl37 = BitAnd $f44_cr13 0xffffffff
+$f44_span38 = BitOr $f44_pos36 $f44_pl37
+$f44_cr39 = Call zcac::get_sign_key($f44_span34, $f44_span38, 0)
+$f44_lt40 = CmpLt $f44_cr39 0
+If $f44_lt40
+$f44_t41 = Sub 0 $f44_cr39
+SysExit $f44_t41
+Return $f44_t41
+End
+_ = Call 42(0, $f44_cr39)
+SysExit 0
+Return 0
+End
+$f44_cr42 = Call 36(0, $f44_cr3, C_UUID.off, C_UUID.len)
+$f44_eq43 = CmpEq $f44_cr42 1
+If $f44_eq43
+$f44_cr44 = Call 31()
+_ = Call 41(0, 0, $f44_cr44)
+$f44_cr45 = Call zcac::generate_zalo_uuid(0, $f44_cr44, 0)
+$f44_lt46 = CmpLt $f44_cr45 0
+If $f44_lt46
+$f44_t47 = Sub 0 $f44_cr45
+SysExit $f44_t47
+Return $f44_t47
+End
+_ = Call 42(0, $f44_cr45)
+SysExit 0
+Return 0
+End
+$f44_cr48 = Call 36(0, $f44_cr3, C_URLENC.off, C_URLENC.len)
+$f44_eq49 = CmpEq $f44_cr48 1
+If $f44_eq49
+$f44_cr50 = Call 31()
+_ = Call 41(0, 0, $f44_cr50)
+$f44_cr51 = Call zcac::url_encode(0, $f44_cr50, 0)
+$f44_lt52 = CmpLt $f44_cr51 0
+If $f44_lt52
+$f44_t53 = Sub 0 $f44_cr51
+SysExit $f44_t53
+Return $f44_t53
+End
+_ = Call 42(0, $f44_cr51)
+SysExit 0
+Return 0
+End
+$f44_cr54 = Call 36(0, $f44_cr3, C_URLDEC.off, C_URLDEC.len)
+$f44_eq55 = CmpEq $f44_cr54 1
+If $f44_eq55
+$f44_cr56 = Call 31()
+_ = Call 41(0, 0, $f44_cr56)
+$f44_cr57 = Call zcac::url_decode(0, $f44_cr56, 0)
+$f44_lt58 = CmpLt $f44_cr57 0
+If $f44_lt58
+$f44_t59 = Sub 0 $f44_cr57
+SysExit $f44_t59
+Return $f44_t59
+End
+_ = Call 42(0, $f44_cr57)
+SysExit 0
+Return 0
+End
+$f44_cr60 = Call 36(0, $f44_cr3, C_CBC_ENC.off, C_CBC_ENC.len)
+$f44_eq61 = CmpEq $f44_cr60 1
+If $f44_eq61
+$f44_cr62 = Call 35(1, 4096)
+$f44_cr63 = Call 35(2, 8192)
+$f44_cr64 = Call 39(4096, $f44_cr62, 0)
+_ = Call 39(8192, $f44_cr63, 64)
+$f44_cr65 = Call 31()
+_ = Call 41(0, 0, $f44_cr65)
+$f44_po66 = BitAnd 0 0xffffffff
+$f44_pos67 = Shl $f44_po66 32
+$f44_pl68 = BitAnd $f44_cr65 0xffffffff
+$f44_span69 = BitOr $f44_pos67 $f44_pl68
+$f44_cr70 = Call zcac::aes_cbc_encrypt($f44_cr64, $f44_span69, 0)
+_ = Call 40(0, 80)
+$f44_lt71 = CmpLt $f44_cr70 0
+If $f44_lt71
+$f44_t72 = Sub 0 $f44_cr70
+SysExit $f44_t72
+Return $f44_t72
+End
+_ = Call 42(0, $f44_cr70)
+SysExit 0
+Return 0
+End
+$f44_cr73 = Call 36(0, $f44_cr3, C_CBC_DEC.off, C_CBC_DEC.len)
+$f44_eq74 = CmpEq $f44_cr73 1
+If $f44_eq74
+$f44_cr75 = Call 35(1, 4096)
+$f44_cr76 = Call 35(2, 8192)
+$f44_cr77 = Call 39(4096, $f44_cr75, 0)
+_ = Call 39(8192, $f44_cr76, 64)
+$f44_cr78 = Call 31()
+_ = Call 41(0, 0, $f44_cr78)
+$f44_po79 = BitAnd 0 0xffffffff
+$f44_pos80 = Shl $f44_po79 32
+$f44_pl81 = BitAnd $f44_cr78 0xffffffff
+$f44_span82 = BitOr $f44_pos80 $f44_pl81
+$f44_cr83 = Call zcac::aes_cbc_decrypt($f44_cr77, $f44_span82, 0)
+_ = Call 40(0, 80)
+$f44_lt84 = CmpLt $f44_cr83 0
+If $f44_lt84
+$f44_t85 = Sub 0 $f44_cr83
+SysExit $f44_t85
+Return $f44_t85
+End
+_ = Call 42(0, $f44_cr83)
+SysExit 0
+Return 0
+End
+$f44_cr86 = Call 36(0, $f44_cr3, C_GCM_ENC.off, C_GCM_ENC.len)
+$f44_eq87 = CmpEq $f44_cr86 1
+If $f44_eq87
+$f44_cr88 = Call 35(1, 4096)
+$f44_cr89 = Call 35(2, 8192)
+$f44_cr90 = Call 35(3, 12288)
+$f44_cr91 = Call 39(4096, $f44_cr88, 0)
+_ = Call 39(8192, $f44_cr89, 64)
+$f44_cr92 = Call 39(12288, $f44_cr90, 96)
+$f44_cr93 = Call 31()
+_ = Call 41(0, 0, $f44_cr93)
+$f44_po94 = BitAnd 0 0xffffffff
+$f44_pos95 = Shl $f44_po94 32
+$f44_pl96 = BitAnd $f44_cr93 0xffffffff
+$f44_span97 = BitOr $f44_pos95 $f44_pl96
+$f44_cr98 = Call zcac::aes_gcm_encrypt($f44_cr91, $f44_span97, $f44_cr92, 0)
+_ = Call 40(0, 144)
+$f44_lt99 = CmpLt $f44_cr98 0
+If $f44_lt99
+$f44_t100 = Sub 0 $f44_cr98
+SysExit $f44_t100
+Return $f44_t100
+End
+_ = Call 42(0, $f44_cr98)
+SysExit 0
+Return 0
+End
+$f44_cr101 = Call 36(0, $f44_cr3, C_GCM_DEC.off, C_GCM_DEC.len)
+$f44_eq102 = CmpEq $f44_cr101 1
+If $f44_eq102
+$f44_cr103 = Call 35(1, 4096)
+$f44_cr104 = Call 35(2, 8192)
+$f44_cr105 = Call 35(3, 12288)
+$f44_cr106 = Call 39(4096, $f44_cr103, 0)
+_ = Call 39(8192, $f44_cr104, 64)
+$f44_cr107 = Call 39(12288, $f44_cr105, 96)
+$f44_cr108 = Call 31()
+_ = Call 41(0, 0, $f44_cr108)
+$f44_po109 = BitAnd 0 0xffffffff
+$f44_pos110 = Shl $f44_po109 32
+$f44_pl111 = BitAnd $f44_cr108 0xffffffff
+$f44_span112 = BitOr $f44_pos110 $f44_pl111
+$f44_cr113 = Call zcac::aes_gcm_decrypt($f44_cr106, $f44_span112, $f44_cr107, 0)
+_ = Call 40(0, 144)
+$f44_lt114 = CmpLt $f44_cr113 0
+If $f44_lt114
+$f44_t115 = Sub 0 $f44_cr113
+SysExit $f44_t115
+Return $f44_t115
+End
+_ = Call 42(0, $f44_cr113)
+SysExit 0
+Return 0
+End
+$f44_cr116 = Call 36(0, $f44_cr3, C_INFLATE.off, C_INFLATE.len)
+$f44_eq117 = CmpEq $f44_cr116 1
+If $f44_eq117
+$f44_cr118 = Call 35(1, 4096)
+$f44_cr119 = Call 35(2, 8192)
+$f44_cr120 = Call 37(4096, $f44_cr118)
+$f44_cr121 = Call 37(8192, $f44_cr119)
+$f44_cr122 = Call 31()
+_ = Call 41(0, 0, $f44_cr122)
+$f44_po123 = BitAnd 0 0xffffffff
+$f44_pos124 = Shl $f44_po123 32
+$f44_pl125 = BitAnd $f44_cr122 0xffffffff
+$f44_span126 = BitOr $f44_pos124 $f44_pl125
+$f44_cr127 = Call zcac::zlib_inflate($f44_cr120, $f44_span126, 0, $f44_cr121)
+$f44_lt128 = CmpLt $f44_cr127 0
+If $f44_lt128
+$f44_t129 = Sub 0 $f44_cr127
+SysExit $f44_t129
+Return $f44_t129
+End
+_ = Call 42(0, $f44_cr127)
+SysExit 0
+Return 0
+End
+$f44_cr130 = Call 36(0, $f44_cr3, C_ENC_AES.off, C_ENC_AES.len)
+$f44_eq131 = CmpEq $f44_cr130 1
+If $f44_eq131
+$f44_cr132 = Call 35(1, 4096)
+$f44_cr133 = Call 35(2, 8192)
+$f44_cr134 = Call 37(8192, $f44_cr133)
+$f44_cr135 = Call 31()
+$f44_t136 = Add 512 $f44_cr135
+$f44_need137 = Add $f44_t136 0
+$f44_gtmax138 = CmpGt $f44_need137 16777216
+If $f44_gtmax138
+SysExit -2
+Return -2
+End
+$f44_rlen139 = RegionLen 9
+$f44_ltcur140 = CmpLt $f44_rlen139 $f44_need137
+If $f44_ltcur140
+$f44_diff141 = Sub $f44_need137 $f44_rlen139
+$f44_dpad142 = Add $f44_diff141 65535
+$f44_ddiv143 = Div $f44_dpad142 65536
+$f44_drnd144 = Mul $f44_ddiv143 65536
+$f44_rem145 = Sub 16777216 $f44_rlen139
+$f44_over146 = CmpGt $f44_drnd144 $f44_rem145
+If $f44_over146
+_ = RegionGrow 9 $f44_rem145
+Else
+_ = RegionGrow 9 $f44_drnd144
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt147 = CmpLt %i $f44_cr132
+$f44_nm148 = MaskNot $f44_lt147
+BrIf $f44_nm148 1
+$f44_t149 = Add 4096 %i
+$f44_b150 = RegionLoad u8x1 18 $f44_t149
+$f44_bi151 = Cast $f44_b150
+$f44_u8v152 = Cast u8x1 $f44_bi151
+_ = RegionStore u8x1 9 %i $f44_u8v152
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 41(0, 512, $f44_cr135)
+$f44_po153 = BitAnd 0 0xffffffff
+$f44_pos154 = Shl $f44_po153 32
+$f44_pl155 = BitAnd $f44_cr132 0xffffffff
+$f44_span156 = BitOr $f44_pos154 $f44_pl155
+$f44_po157 = BitAnd 512 0xffffffff
+$f44_pos158 = Shl $f44_po157 32
+$f44_pl159 = BitAnd $f44_cr135 0xffffffff
+$f44_span160 = BitOr $f44_pos158 $f44_pl159
+$f44_cr161 = Call zcac::encode_aes_b64($f44_span156, $f44_span160, $f44_cr134, 0)
+_ = Call 40(0, 80)
+$f44_lt162 = CmpLt $f44_cr161 0
+If $f44_lt162
+$f44_t163 = Sub 0 $f44_cr161
+SysExit $f44_t163
+Return $f44_t163
+End
+_ = Call 42(0, $f44_cr161)
+SysExit 0
+Return 0
+End
+$f44_cr164 = Call 36(0, $f44_cr3, C_DEC_AES.off, C_DEC_AES.len)
+$f44_eq165 = CmpEq $f44_cr164 1
+If $f44_eq165
+$f44_cr166 = Call 35(1, 4096)
+$f44_cr167 = Call 31()
+$f44_t168 = Add 512 $f44_cr167
+$f44_need169 = Add $f44_t168 0
+$f44_gtmax170 = CmpGt $f44_need169 16777216
+If $f44_gtmax170
+SysExit -2
+Return -2
+End
+$f44_rlen171 = RegionLen 9
+$f44_ltcur172 = CmpLt $f44_rlen171 $f44_need169
+If $f44_ltcur172
+$f44_diff173 = Sub $f44_need169 $f44_rlen171
+$f44_dpad174 = Add $f44_diff173 65535
+$f44_ddiv175 = Div $f44_dpad174 65536
+$f44_drnd176 = Mul $f44_ddiv175 65536
+$f44_rem177 = Sub 16777216 $f44_rlen171
+$f44_over178 = CmpGt $f44_drnd176 $f44_rem177
+If $f44_over178
+_ = RegionGrow 9 $f44_rem177
+Else
+_ = RegionGrow 9 $f44_drnd176
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt179 = CmpLt %i $f44_cr166
+$f44_nm180 = MaskNot $f44_lt179
+BrIf $f44_nm180 1
+$f44_t181 = Add 4096 %i
+$f44_b182 = RegionLoad u8x1 18 $f44_t181
+$f44_bi183 = Cast $f44_b182
+$f44_u8v184 = Cast u8x1 $f44_bi183
+_ = RegionStore u8x1 9 %i $f44_u8v184
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 41(0, 512, $f44_cr167)
+$f44_po185 = BitAnd 0 0xffffffff
+$f44_pos186 = Shl $f44_po185 32
+$f44_pl187 = BitAnd $f44_cr166 0xffffffff
+$f44_span188 = BitOr $f44_pos186 $f44_pl187
+$f44_po189 = BitAnd 512 0xffffffff
+$f44_pos190 = Shl $f44_po189 32
+$f44_pl191 = BitAnd $f44_cr167 0xffffffff
+$f44_span192 = BitOr $f44_pos190 $f44_pl191
+$f44_cr193 = Call zcac::decode_aes_b64($f44_span188, $f44_span192, 0)
+_ = Call 40(0, 80)
+$f44_lt194 = CmpLt $f44_cr193 0
+If $f44_lt194
+$f44_t195 = Sub 0 $f44_cr193
+SysExit $f44_t195
+Return $f44_t195
+End
+_ = Call 42(0, $f44_cr193)
+SysExit 0
+Return 0
+End
+$f44_cr196 = Call 36(0, $f44_cr3, C_PARAMS_V2.off, C_PARAMS_V2.len)
+$f44_eq197 = CmpEq $f44_cr196 1
+If $f44_eq197
+$f44_cr198 = Call 35(1, 4096)
+$f44_cr199 = Call 35(2, 8192)
+$f44_cr200 = Call 35(3, 12288)
+$f44_cr201 = Call 35(4, 16384)
+$f44_cr202 = Call 37(4096, $f44_cr198)
+$f44_cr203 = Call 37(8192, $f44_cr199)
+$f44_cr204 = Call 31()
+$f44_t205 = Add 256 $f44_cr204
+$f44_need206 = Add $f44_t205 0
+$f44_gtmax207 = CmpGt $f44_need206 16777216
+If $f44_gtmax207
+SysExit -2
+Return -2
+End
+$f44_rlen208 = RegionLen 9
+$f44_ltcur209 = CmpLt $f44_rlen208 $f44_need206
+If $f44_ltcur209
+$f44_diff210 = Sub $f44_need206 $f44_rlen208
+$f44_dpad211 = Add $f44_diff210 65535
+$f44_ddiv212 = Div $f44_dpad211 65536
+$f44_drnd213 = Mul $f44_ddiv212 65536
+$f44_rem214 = Sub 16777216 $f44_rlen208
+$f44_over215 = CmpGt $f44_drnd213 $f44_rem214
+If $f44_over215
+_ = RegionGrow 9 $f44_rem214
+Else
+_ = RegionGrow 9 $f44_drnd213
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt216 = CmpLt %i $f44_cr200
+$f44_nm217 = MaskNot $f44_lt216
+BrIf $f44_nm217 1
+$f44_t218 = Add 12288 %i
+$f44_b219 = RegionLoad u8x1 18 $f44_t218
+$f44_bi220 = Cast $f44_b219
+$f44_u8v221 = Cast u8x1 $f44_bi220
+_ = RegionStore u8x1 9 %i $f44_u8v221
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 41(0, 256, $f44_cr204)
+$f44_gt222 = CmpGt $f44_cr201 0
+$f44_eq223 = CmpEq $f44_cr201 1
+$f44_b224 = RegionLoad u8x1 18 16384
+$f44_bi225 = Cast $f44_b224
+$f44_eq226 = CmpEq $f44_bi225 45
+$f44_ma227 = MaskAnd $f44_eq223 $f44_eq226
+$f44_nm228 = MaskNot $f44_ma227
+$f44_ma229 = MaskAnd $f44_gt222 $f44_nm228
+If $f44_ma229
+%i = 0
+Block
+Loop proof=0
+$f44_lt230 = CmpLt %i $f44_cr201
+$f44_nm231 = MaskNot $f44_lt230
+BrIf $f44_nm231 1
+$f44_t232 = Add 224 %i
+$f44_t233 = Add 16384 %i
+$f44_b234 = RegionLoad u8x1 18 $f44_t233
+$f44_bi235 = Cast $f44_b234
+$f44_u8v236 = Cast u8x1 $f44_bi235
+_ = RegionStore u8x1 11 $f44_t232 $f44_u8v236
+%i = Add %i 1
+Br 0
+End
+End
+_ = RegionStore i64x1 12 1 $f44_cr201
+Else
+_ = RegionStore i64x1 12 1 0
+End
+$f44_po237 = BitAnd $f44_cr200 0xffffffff
+$f44_pos238 = Shl $f44_po237 32
+$f44_pl239 = BitAnd $f44_cr204 0xffffffff
+$f44_span240 = BitOr $f44_pos238 $f44_pl239
+$f44_cr241 = Call zcac::params_encrypt_v2($f44_cr202, $f44_cr203, $f44_span240, 0)
+_ = Call 40(0, 160)
+$f44_lt242 = CmpLt $f44_cr241 0
+If $f44_lt242
+$f44_t243 = Sub 0 $f44_cr241
+SysExit $f44_t243
+Return $f44_t243
+End
+$f44_w244 = RegionLoad i64x1 12 0
+$f44_w245 = RegionLoad i64x1 12 1
+$f44_gt246 = CmpGt $f44_w244 64
+$f44_nm247 = MaskNot $f44_gt246
+If $f44_nm247
+_ = SysWrite 1 11 160 $f44_w244
+Else
+_ = SysWrite 1 11 160 64
+$f44_t248 = Sub $f44_w244 64
+_ = SysWrite 1 11 352 $f44_t248
+End
+_ = Call 33()
+_ = SysWrite 1 11 224 $f44_w245
+_ = Call 33()
+_ = SysWrite 1 11 288 32
+_ = Call 33()
+_ = Call 42(0, $f44_cr241)
+_ = Call 33()
+_ = Call zcac::zero_keys()
+_ = Call 40(0, 512)
+SysExit 0
+Return 0
+End
+$f44_cr249 = Call 36(0, $f44_cr3, C_WS_DEC.off, C_WS_DEC.len)
+$f44_eq250 = CmpEq $f44_cr249 1
+If $f44_eq250
+$f44_cr251 = Call 35(1, 4096)
+$f44_cr252 = Call 35(2, 8192)
+$f44_cr253 = Call 37(4096, $f44_cr251)
+$f44_cr254 = Call 31()
+$f44_t255 = Add 512 $f44_cr254
+$f44_need256 = Add $f44_t255 0
+$f44_gtmax257 = CmpGt $f44_need256 16777216
+If $f44_gtmax257
+SysExit -2
+Return -2
+End
+$f44_rlen258 = RegionLen 9
+$f44_ltcur259 = CmpLt $f44_rlen258 $f44_need256
+If $f44_ltcur259
+$f44_diff260 = Sub $f44_need256 $f44_rlen258
+$f44_dpad261 = Add $f44_diff260 65535
+$f44_ddiv262 = Div $f44_dpad261 65536
+$f44_drnd263 = Mul $f44_ddiv262 65536
+$f44_rem264 = Sub 16777216 $f44_rlen258
+$f44_over265 = CmpGt $f44_drnd263 $f44_rem264
+If $f44_over265
+_ = RegionGrow 9 $f44_rem264
+Else
+_ = RegionGrow 9 $f44_drnd263
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt266 = CmpLt %i $f44_cr252
+$f44_nm267 = MaskNot $f44_lt266
+BrIf $f44_nm267 1
+$f44_t268 = Add 8192 %i
+$f44_b269 = RegionLoad u8x1 18 $f44_t268
+$f44_bi270 = Cast $f44_b269
+$f44_u8v271 = Cast u8x1 $f44_bi270
+_ = RegionStore u8x1 9 %i $f44_u8v271
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 41(0, 512, $f44_cr254)
+$f44_po272 = BitAnd 0 0xffffffff
+$f44_pos273 = Shl $f44_po272 32
+$f44_pl274 = BitAnd $f44_cr252 0xffffffff
+$f44_span275 = BitOr $f44_pos273 $f44_pl274
+$f44_po276 = BitAnd 512 0xffffffff
+$f44_pos277 = Shl $f44_po276 32
+$f44_pl278 = BitAnd $f44_cr254 0xffffffff
+$f44_span279 = BitOr $f44_pos277 $f44_pl278
+$f44_cr280 = Call zcac::decrypt_ws_data($f44_cr253, $f44_span275, $f44_span279, 0)
+_ = Call 40(0, 144)
+$f44_lt281 = CmpLt $f44_cr280 0
+If $f44_lt281
+$f44_t282 = Sub 0 $f44_cr280
+SysExit $f44_t282
+Return $f44_t282
+End
+_ = Call 42(0, $f44_cr280)
+SysExit 0
+Return 0
+End
+$f44_cr283 = Call 36(0, $f44_cr3, C_CTX_FIELDS.off, C_CTX_FIELDS.len)
+$f44_eq284 = CmpEq $f44_cr283 1
+If $f44_eq284
+$f44_w285 = RegionLoad i64x1 14 0
+$f44_eq286 = CmpEq $f44_w285 645
+$f44_nm287 = MaskNot $f44_eq286
+$f44_w288 = RegionLoad i64x1 14 1
+$f44_eq289 = CmpEq $f44_w288 30
+$f44_nm290 = MaskNot $f44_eq289
+$f44_mo291 = MaskOr $f44_nm287 $f44_nm290
+If $f44_mo291
+SysExit 11
+Return 11
+End
+$f44_cr292 = Call zcactx::get_field(3, 393216)
+$f44_eq293 = CmpEq $f44_cr292 2
+$f44_nm294 = MaskNot $f44_eq293
+If $f44_nm294
+SysExit 12
+Return 12
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt295 = CmpLt %i K_TEST_VAL.len
+$f44_nm296 = MaskNot $f44_lt295
+BrIf $f44_nm296 1
+$f44_t297 = Add 393216 %i
+$f44_t298 = Add K_TEST_VAL.off %i
+$f44_cb299 = ConstDataLoad u8x1 0 $f44_t298
+$f44_cbi300 = Cast $f44_cb299
+$f44_u8v301 = Cast u8x1 $f44_cbi300
+_ = RegionStore u8x1 13 $f44_t297 $f44_u8v301
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(5, 393216, K_TEST_VAL.len)
+_ = Call zcactx::set_field(7, 393216, K_TEST_VAL.len)
+$f44_cr302 = Call zcactx::get_field(5, 393472)
+$f44_eq303 = CmpEq $f44_cr302 K_TEST_VAL.len
+$f44_nm304 = MaskNot $f44_eq303
+If $f44_nm304
+SysExit 13
+Return 13
+End
+_ = Call zcactx::reset()
+%i = 2432
+Block
+Loop proof=0
+$f44_lt305 = CmpLt %i 3456
+$f44_nm306 = MaskNot $f44_lt305
+BrIf $f44_nm306 1
+$f44_b307 = RegionLoad u8x1 13 %i
+$f44_bi308 = Cast $f44_b307
+$f44_eq309 = CmpEq $f44_bi308 0
+$f44_nm310 = MaskNot $f44_eq309
+If $f44_nm310
+SysExit 51
+Return 51
+End
+%i = Add %i 1
+Br 0
+End
+End
+%i = 5504
+Block
+Loop proof=0
+$f44_lt311 = CmpLt %i 6528
+$f44_nm312 = MaskNot $f44_lt311
+BrIf $f44_nm312 1
+$f44_b313 = RegionLoad u8x1 13 %i
+$f44_bi314 = Cast $f44_b313
+$f44_eq315 = CmpEq $f44_bi314 0
+$f44_nm316 = MaskNot $f44_eq315
+If $f44_nm316
+SysExit 52
+Return 52
+End
+%i = Add %i 1
+Br 0
+End
+End
+$f44_u8v317 = Cast u8x1 79
+_ = RegionStore u8x1 18 0 $f44_u8v317
+$f44_u8v318 = Cast u8x1 75
+_ = RegionStore u8x1 18 1 $f44_u8v318
+$f44_u8v319 = Cast u8x1 10
+_ = RegionStore u8x1 18 2 $f44_u8v319
+_ = SysWrite 1 18 0 3
+SysExit 0
+Return 0
+End
+$f44_cr320 = Call 36(0, $f44_cr3, C_CTX_CK.off, C_CTX_CK.len)
+$f44_eq321 = CmpEq $f44_cr320 1
+If $f44_eq321
+$f44_cr322 = Call 35(1, 4096)
+$f44_cr323 = Call 35(2, 8192)
+$f44_cr324 = Call 35(3, 12288)
+$f44_cr325 = Call 31()
+%i = 0
+Block
+Loop proof=0
+$f44_lt326 = CmpLt %i $f44_cr325
+$f44_nm327 = MaskNot $f44_lt326
+BrIf $f44_nm327 1
+$f44_t328 = Add 393216 %i
+$f44_b329 = RegionLoad u8x1 19 %i
+$f44_bi330 = Cast $f44_b329
+$f44_u8v331 = Cast u8x1 $f44_bi330
+_ = RegionStore u8x1 13 $f44_t328 $f44_u8v331
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt332 = CmpLt %i $f44_cr322
+$f44_nm333 = MaskNot $f44_lt332
+BrIf $f44_nm333 1
+$f44_t334 = Add 409600 %i
+$f44_t335 = Add 4096 %i
+$f44_b336 = RegionLoad u8x1 18 $f44_t335
+$f44_bi337 = Cast $f44_b336
+$f44_u8v338 = Cast u8x1 $f44_bi337
+_ = RegionStore u8x1 13 $f44_t334 $f44_u8v338
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt339 = CmpLt %i $f44_cr323
+$f44_nm340 = MaskNot $f44_lt339
+BrIf $f44_nm340 1
+$f44_t341 = Add 410216 %i
+$f44_t342 = Add 8192 %i
+$f44_b343 = RegionLoad u8x1 18 $f44_t342
+$f44_bi344 = Cast $f44_b343
+$f44_u8v345 = Cast u8x1 $f44_bi344
+_ = RegionStore u8x1 13 $f44_t341 $f44_u8v345
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt346 = CmpLt %i $f44_cr324
+$f44_nm347 = MaskNot $f44_lt346
+BrIf $f44_nm347 1
+$f44_t348 = Add 411216 %i
+$f44_t349 = Add 12288 %i
+$f44_b350 = RegionLoad u8x1 18 $f44_t349
+$f44_bi351 = Cast $f44_b350
+$f44_u8v352 = Cast u8x1 $f44_bi351
+_ = RegionStore u8x1 13 $f44_t348 $f44_u8v352
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po353 = BitAnd 393216 0xffffffff
+$f44_pos354 = Shl $f44_po353 32
+$f44_pl355 = BitAnd $f44_cr325 0xffffffff
+$f44_span356 = BitOr $f44_pos354 $f44_pl355
+$f44_po357 = BitAnd 409600 0xffffffff
+$f44_pos358 = Shl $f44_po357 32
+$f44_pl359 = BitAnd $f44_cr322 0xffffffff
+$f44_span360 = BitOr $f44_pos358 $f44_pl359
+$f44_cr361 = Call zcactx::cookie_ingest_set_cookie($f44_span356, $f44_span360)
+_ = Call 34($f44_cr361)
+$f44_po362 = BitAnd 410216 0xffffffff
+$f44_pos363 = Shl $f44_po362 32
+$f44_pl364 = BitAnd $f44_cr323 0xffffffff
+$f44_span365 = BitOr $f44_pos363 $f44_pl364
+$f44_po366 = BitAnd 411216 0xffffffff
+$f44_pos367 = Shl $f44_po366 32
+$f44_pl368 = BitAnd $f44_cr324 0xffffffff
+$f44_span369 = BitOr $f44_pos367 $f44_pl368
+$f44_cr370 = Call zcactx::cookie_build_header($f44_span365, $f44_span369, 413216)
+_ = Call 43(413216, $f44_cr370)
+_ = Call 33()
+$f44_cr371 = Call zcactx::cookie_dump_json(425216)
+_ = Call 43(425216, $f44_cr371)
+_ = Call 33()
+SysExit 0
+Return 0
+End
+$f44_cr372 = Call 36(0, $f44_cr3, C_CTX_CKJSON.off, C_CTX_CKJSON.len)
+$f44_eq373 = CmpEq $f44_cr372 1
+If $f44_eq373
+$f44_cr374 = Call 35(1, 4096)
+$f44_cr375 = Call 35(2, 8192)
+$f44_cr376 = Call 31()
+%i = 0
+Block
+Loop proof=0
+$f44_lt377 = CmpLt %i $f44_cr376
+$f44_nm378 = MaskNot $f44_lt377
+BrIf $f44_nm378 1
+$f44_t379 = Add 393216 %i
+$f44_b380 = RegionLoad u8x1 19 %i
+$f44_bi381 = Cast $f44_b380
+$f44_u8v382 = Cast u8x1 $f44_bi381
+_ = RegionStore u8x1 13 $f44_t379 $f44_u8v382
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po383 = BitAnd 393216 0xffffffff
+$f44_pos384 = Shl $f44_po383 32
+$f44_pl385 = BitAnd $f44_cr376 0xffffffff
+$f44_span386 = BitOr $f44_pos384 $f44_pl385
+$f44_cr387 = Call zcactx::cookie_load_json($f44_span386)
+$f44_lt388 = CmpLt $f44_cr387 0
+If $f44_lt388
+$f44_t389 = Sub 0 $f44_cr387
+SysExit $f44_t389
+Return $f44_t389
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt390 = CmpLt %i $f44_cr374
+$f44_nm391 = MaskNot $f44_lt390
+BrIf $f44_nm391 1
+$f44_t392 = Add 410216 %i
+$f44_t393 = Add 4096 %i
+$f44_b394 = RegionLoad u8x1 18 $f44_t393
+$f44_bi395 = Cast $f44_b394
+$f44_u8v396 = Cast u8x1 $f44_bi395
+_ = RegionStore u8x1 13 $f44_t392 $f44_u8v396
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt397 = CmpLt %i $f44_cr375
+$f44_nm398 = MaskNot $f44_lt397
+BrIf $f44_nm398 1
+$f44_t399 = Add 411216 %i
+$f44_t400 = Add 8192 %i
+$f44_b401 = RegionLoad u8x1 18 $f44_t400
+$f44_bi402 = Cast $f44_b401
+$f44_u8v403 = Cast u8x1 $f44_bi402
+_ = RegionStore u8x1 13 $f44_t399 $f44_u8v403
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call 34($f44_cr387)
+$f44_po404 = BitAnd 410216 0xffffffff
+$f44_pos405 = Shl $f44_po404 32
+$f44_pl406 = BitAnd $f44_cr374 0xffffffff
+$f44_span407 = BitOr $f44_pos405 $f44_pl406
+$f44_po408 = BitAnd 411216 0xffffffff
+$f44_pos409 = Shl $f44_po408 32
+$f44_pl410 = BitAnd $f44_cr375 0xffffffff
+$f44_span411 = BitOr $f44_pos409 $f44_pl410
+$f44_cr412 = Call zcactx::cookie_build_header($f44_span407, $f44_span411, 413216)
+_ = Call 43(413216, $f44_cr412)
+_ = Call 33()
+$f44_cr413 = Call zcactx::cookie_dump_json(425216)
+_ = Call 43(425216, $f44_cr413)
+_ = Call 33()
+SysExit 0
+Return 0
+End
+$f44_cr414 = Call 36(0, $f44_cr3, C_CTX_SMAP.off, C_CTX_SMAP.len)
+$f44_eq415 = CmpEq $f44_cr414 1
+If $f44_eq415
+$f44_cr416 = Call 31()
+%i = 0
+Block
+Loop proof=0
+$f44_lt417 = CmpLt %i $f44_cr416
+$f44_nm418 = MaskNot $f44_lt417
+BrIf $f44_nm418 1
+$f44_t419 = Add 393216 %i
+$f44_b420 = RegionLoad u8x1 19 %i
+$f44_bi421 = Cast $f44_b420
+$f44_u8v422 = Cast u8x1 $f44_bi421
+_ = RegionStore u8x1 13 $f44_t419 $f44_u8v422
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po423 = BitAnd 393216 0xffffffff
+$f44_pos424 = Shl $f44_po423 32
+$f44_pl425 = BitAnd $f44_cr416 0xffffffff
+$f44_span426 = BitOr $f44_pos424 $f44_pl425
+$f44_cr427 = Call zcactx::service_map_load_json($f44_span426)
+_ = Call 34($f44_cr427)
+$f44_cr428 = Call zcactx::service_get_url(1, 413216)
+_ = Call 43(413216, $f44_cr428)
+_ = Call 33()
+$f44_cr429 = Call zcactx::service_get_url(7, 413216)
+_ = Call 43(413216, $f44_cr429)
+_ = Call 33()
+$f44_cr430 = Call zcactx::service_get_url(4, 413216)
+_ = Call 43(413216, $f44_cr430)
+_ = Call 33()
+$f44_cr431 = Call zcactx::service_get_url(16, 413216)
+_ = Call 43(413216, $f44_cr431)
+_ = Call 33()
+$f44_cr432 = Call zcactx::ws_next_url(413216)
+_ = Call 43(413216, $f44_cr432)
+_ = Call 33()
+$f44_cr433 = Call zcactx::ws_next_url(413216)
+_ = Call 43(413216, $f44_cr433)
+_ = Call 33()
+$f44_cr434 = Call zcactx::ws_next_url(413216)
+_ = Call 43(413216, $f44_cr434)
+_ = Call 33()
+SysExit 0
+Return 0
+End
+$f44_cr435 = Call 36(0, $f44_cr3, C_HTTP_RAW.off, C_HTTP_RAW.len)
+$f44_eq436 = CmpEq $f44_cr435 1
+If $f44_eq436
+$f44_cr437 = Call 35(1, 4096)
+$f44_cr438 = Call 35(2, 8192)
+$f44_cr439 = Call 35(3, 12288)
+$f44_cr440 = Call 35(4, 16384)
+$f44_cr441 = Call 37(4096, $f44_cr437)
+$f44_cr442 = Call 37(12288, $f44_cr439)
+$f44_cr443 = Call 37(16384, $f44_cr440)
+_ = RegionStore i64x1 14 6 $f44_cr443
+%i = 0
+Block
+Loop proof=0
+$f44_lt444 = CmpLt %i K_TEST_UA.len
+$f44_nm445 = MaskNot $f44_lt444
+BrIf $f44_nm445 1
+$f44_t446 = Add 393216 %i
+$f44_t447 = Add K_TEST_UA.off %i
+$f44_cb448 = ConstDataLoad u8x1 0 $f44_t447
+$f44_cbi449 = Cast $f44_cb448
+$f44_u8v450 = Cast u8x1 $f44_cbi449
+_ = RegionStore u8x1 13 $f44_t446 $f44_u8v450
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(2, 393216, K_TEST_UA.len)
+$f44_cr451 = Call 31()
+$f44_t452 = Add 16384 $f44_cr451
+$f44_need453 = Add $f44_t452 0
+$f44_gtmax454 = CmpGt $f44_need453 33554432
+If $f44_gtmax454
+SysExit -2
+Return -2
+End
+$f44_rlen455 = RegionLen 15
+$f44_ltcur456 = CmpLt $f44_rlen455 $f44_need453
+If $f44_ltcur456
+$f44_diff457 = Sub $f44_need453 $f44_rlen455
+$f44_dpad458 = Add $f44_diff457 65535
+$f44_ddiv459 = Div $f44_dpad458 65536
+$f44_drnd460 = Mul $f44_ddiv459 65536
+$f44_rem461 = Sub 33554432 $f44_rlen455
+$f44_over462 = CmpGt $f44_drnd460 $f44_rem461
+If $f44_over462
+_ = RegionGrow 15 $f44_rem461
+Else
+_ = RegionGrow 15 $f44_drnd460
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt463 = CmpLt %i $f44_cr438
+$f44_nm464 = MaskNot $f44_lt463
+BrIf $f44_nm464 1
+$f44_t465 = Add 8192 %i
+$f44_b466 = RegionLoad u8x1 18 $f44_t465
+$f44_bi467 = Cast $f44_b466
+$f44_u8v468 = Cast u8x1 $f44_bi467
+_ = RegionStore u8x1 15 %i $f44_u8v468
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt469 = CmpLt %i $f44_cr451
+$f44_nm470 = MaskNot $f44_lt469
+BrIf $f44_nm470 1
+$f44_t471 = Add 16384 %i
+$f44_b472 = RegionLoad u8x1 19 %i
+$f44_bi473 = Cast $f44_b472
+$f44_u8v474 = Cast u8x1 $f44_bi473
+_ = RegionStore u8x1 15 $f44_t471 $f44_u8v474
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po475 = BitAnd 0 0xffffffff
+$f44_pos476 = Shl $f44_po475 32
+$f44_pl477 = BitAnd $f44_cr438 0xffffffff
+$f44_span478 = BitOr $f44_pos476 $f44_pl477
+$f44_po479 = BitAnd 16384 0xffffffff
+$f44_pos480 = Shl $f44_po479 32
+$f44_pl481 = BitAnd $f44_cr451 0xffffffff
+$f44_span482 = BitOr $f44_pos480 $f44_pl481
+$f44_cr483 = Call zcah::request_raw($f44_cr441, $f44_span478, $f44_span482, $f44_cr442)
+_ = Call 34($f44_cr483)
+$f44_w484 = RegionLoad i64x1 17 0
+_ = Call 34($f44_w484)
+$f44_cr485 = Call zcactx::cookie_dump_json(413216)
+_ = Call 43(413216, $f44_cr485)
+_ = Call 33()
+$f44_gt486 = CmpGt $f44_cr483 0
+If $f44_gt486
+_ = SysWrite 1 16 0 $f44_cr483
+End
+SysExit 0
+Return 0
+End
+$f44_cr487 = Call 36(0, $f44_cr3, C_HTTP_ENC.off, C_HTTP_ENC.len)
+$f44_eq488 = CmpEq $f44_cr487 1
+If $f44_eq488
+$f44_cr489 = Call 35(1, 4096)
+$f44_cr490 = Call 35(2, 8192)
+$f44_cr491 = Call 35(3, 12288)
+$f44_cr492 = Call 35(4, 16384)
+$f44_cr493 = Call 35(5, 20480)
+$f44_cr494 = Call 35(6, 24576)
+$f44_cr495 = Call 35(7, 28672)
+$f44_cr496 = Call 37(4096, $f44_cr489)
+local %flags = 1
+$f44_cr497 = Call 37(12288, $f44_cr491)
+%flags = $f44_cr497
+_ = RegionStore i64x1 14 6 1
+%i = 0
+Block
+Loop proof=0
+$f44_lt498 = CmpLt %i K_TEST_UA.len
+$f44_nm499 = MaskNot $f44_lt498
+BrIf $f44_nm499 1
+$f44_t500 = Add 393216 %i
+$f44_t501 = Add K_TEST_UA.off %i
+$f44_cb502 = ConstDataLoad u8x1 0 $f44_t501
+$f44_cbi503 = Cast $f44_cb502
+$f44_u8v504 = Cast u8x1 $f44_cbi503
+_ = RegionStore u8x1 13 $f44_t500 $f44_u8v504
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(2, 393216, K_TEST_UA.len)
+$f44_gt505 = CmpGt $f44_cr492 0
+$f44_eq506 = CmpEq $f44_cr492 1
+$f44_b507 = RegionLoad u8x1 18 16384
+$f44_bi508 = Cast $f44_b507
+$f44_eq509 = CmpEq $f44_bi508 45
+$f44_ma510 = MaskAnd $f44_eq506 $f44_eq509
+$f44_nm511 = MaskNot $f44_ma510
+$f44_ma512 = MaskAnd $f44_gt505 $f44_nm511
+If $f44_ma512
+%i = 0
+Block
+Loop proof=0
+$f44_lt513 = CmpLt %i $f44_cr492
+$f44_nm514 = MaskNot $f44_lt513
+BrIf $f44_nm514 1
+$f44_t515 = Add 393216 %i
+$f44_t516 = Add 16384 %i
+$f44_b517 = RegionLoad u8x1 18 $f44_t516
+$f44_bi518 = Cast $f44_b517
+$f44_u8v519 = Cast u8x1 $f44_bi518
+_ = RegionStore u8x1 13 $f44_t515 $f44_u8v519
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(5, 393216, $f44_cr492)
+End
+$f44_gt520 = CmpGt $f44_cr493 0
+$f44_eq521 = CmpEq $f44_cr493 1
+$f44_b522 = RegionLoad u8x1 18 20480
+$f44_bi523 = Cast $f44_b522
+$f44_eq524 = CmpEq $f44_bi523 45
+$f44_ma525 = MaskAnd $f44_eq521 $f44_eq524
+$f44_nm526 = MaskNot $f44_ma525
+$f44_ma527 = MaskAnd $f44_gt520 $f44_nm526
+If $f44_ma527
+%i = 0
+Block
+Loop proof=0
+$f44_lt528 = CmpLt %i $f44_cr493
+$f44_nm529 = MaskNot $f44_lt528
+BrIf $f44_nm529 1
+$f44_t530 = Add 393216 %i
+$f44_t531 = Add 20480 %i
+$f44_b532 = RegionLoad u8x1 18 $f44_t531
+$f44_bi533 = Cast $f44_b532
+$f44_u8v534 = Cast u8x1 $f44_bi533
+_ = RegionStore u8x1 13 $f44_t530 $f44_u8v534
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(1, 393216, $f44_cr493)
+End
+$f44_gt535 = CmpGt $f44_cr495 0
+$f44_eq536 = CmpEq $f44_cr495 1
+$f44_b537 = RegionLoad u8x1 18 28672
+$f44_bi538 = Cast $f44_b537
+$f44_eq539 = CmpEq $f44_bi538 45
+$f44_ma540 = MaskAnd $f44_eq536 $f44_eq539
+$f44_nm541 = MaskNot $f44_ma540
+$f44_ma542 = MaskAnd $f44_gt535 $f44_nm541
+If $f44_ma542
+%i = 0
+Block
+Loop proof=0
+$f44_lt543 = CmpLt %i $f44_cr495
+$f44_nm544 = MaskNot $f44_lt543
+BrIf $f44_nm544 1
+$f44_t545 = Add 393216 %i
+$f44_t546 = Add 28672 %i
+$f44_b547 = RegionLoad u8x1 18 $f44_t546
+$f44_bi548 = Cast $f44_b547
+$f44_u8v549 = Cast u8x1 $f44_bi548
+_ = RegionStore u8x1 13 $f44_t545 $f44_u8v549
+%i = Add %i 1
+Br 0
+End
+End
+$f44_u8v550 = Cast u8x1 49
+_ = RegionStore u8x1 13 397312 $f44_u8v550
+$f44_u8v551 = Cast u8x1 50
+_ = RegionStore u8x1 13 397313 $f44_u8v551
+$f44_u8v552 = Cast u8x1 55
+_ = RegionStore u8x1 13 397314 $f44_u8v552
+$f44_u8v553 = Cast u8x1 46
+_ = RegionStore u8x1 13 397315 $f44_u8v553
+$f44_u8v554 = Cast u8x1 48
+_ = RegionStore u8x1 13 397316 $f44_u8v554
+$f44_u8v555 = Cast u8x1 46
+_ = RegionStore u8x1 13 397317 $f44_u8v555
+$f44_u8v556 = Cast u8x1 48
+_ = RegionStore u8x1 13 397318 $f44_u8v556
+$f44_u8v557 = Cast u8x1 46
+_ = RegionStore u8x1 13 397319 $f44_u8v557
+$f44_u8v558 = Cast u8x1 49
+_ = RegionStore u8x1 13 397320 $f44_u8v558
+$f44_po559 = BitAnd 393216 0xffffffff
+$f44_pos560 = Shl $f44_po559 32
+$f44_pl561 = BitAnd $f44_cr495 0xffffffff
+$f44_span562 = BitOr $f44_pos560 $f44_pl561
+$f44_po563 = BitAnd 397312 0xffffffff
+$f44_pos564 = Shl $f44_po563 32
+$f44_pl565 = BitAnd 9 0xffffffff
+$f44_span566 = BitOr $f44_pos564 $f44_pl565
+_ = Call zcactx::cookie_ingest_set_cookie($f44_span562, $f44_span566)
+End
+$f44_cr567 = Call 31()
+$f44_t568 = Add 16384 $f44_cr567
+$f44_need569 = Add $f44_t568 0
+$f44_gtmax570 = CmpGt $f44_need569 33554432
+If $f44_gtmax570
+SysExit -2
+Return -2
+End
+$f44_rlen571 = RegionLen 15
+$f44_ltcur572 = CmpLt $f44_rlen571 $f44_need569
+If $f44_ltcur572
+$f44_diff573 = Sub $f44_need569 $f44_rlen571
+$f44_dpad574 = Add $f44_diff573 65535
+$f44_ddiv575 = Div $f44_dpad574 65536
+$f44_drnd576 = Mul $f44_ddiv575 65536
+$f44_rem577 = Sub 33554432 $f44_rlen571
+$f44_over578 = CmpGt $f44_drnd576 $f44_rem577
+If $f44_over578
+_ = RegionGrow 15 $f44_rem577
+Else
+_ = RegionGrow 15 $f44_drnd576
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt579 = CmpLt %i $f44_cr490
+$f44_nm580 = MaskNot $f44_lt579
+BrIf $f44_nm580 1
+$f44_t581 = Add 8192 %i
+$f44_b582 = RegionLoad u8x1 18 $f44_t581
+$f44_bi583 = Cast $f44_b582
+$f44_u8v584 = Cast u8x1 $f44_bi583
+_ = RegionStore u8x1 15 %i $f44_u8v584
+%i = Add %i 1
+Br 0
+End
+End
+$f44_gt585 = CmpGt $f44_cr494 0
+$f44_eq586 = CmpEq $f44_cr494 1
+$f44_b587 = RegionLoad u8x1 18 24576
+$f44_bi588 = Cast $f44_b587
+$f44_eq589 = CmpEq $f44_bi588 45
+$f44_ma590 = MaskAnd $f44_eq586 $f44_eq589
+$f44_nm591 = MaskNot $f44_ma590
+$f44_ma592 = MaskAnd $f44_gt585 $f44_nm591
+If $f44_ma592
+%i = 0
+Block
+Loop proof=0
+$f44_lt593 = CmpLt %i $f44_cr494
+$f44_nm594 = MaskNot $f44_lt593
+BrIf $f44_nm594 1
+$f44_t595 = Add 4096 %i
+$f44_t596 = Add 24576 %i
+$f44_b597 = RegionLoad u8x1 18 $f44_t596
+$f44_bi598 = Cast $f44_b597
+$f44_u8v599 = Cast u8x1 $f44_bi598
+_ = RegionStore u8x1 15 $f44_t595 $f44_u8v599
+%i = Add %i 1
+Br 0
+End
+End
+$f44_t600 = Shl $f44_cr494 8
+%flags = BitOr %flags $f44_t600
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt601 = CmpLt %i $f44_cr567
+$f44_nm602 = MaskNot $f44_lt601
+BrIf $f44_nm602 1
+$f44_t603 = Add 16384 %i
+$f44_b604 = RegionLoad u8x1 19 %i
+$f44_bi605 = Cast $f44_b604
+$f44_u8v606 = Cast u8x1 $f44_bi605
+_ = RegionStore u8x1 15 $f44_t603 $f44_u8v606
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po607 = BitAnd 0 0xffffffff
+$f44_pos608 = Shl $f44_po607 32
+$f44_pl609 = BitAnd $f44_cr490 0xffffffff
+$f44_span610 = BitOr $f44_pos608 $f44_pl609
+$f44_po611 = BitAnd 16384 0xffffffff
+$f44_pos612 = Shl $f44_po611 32
+$f44_pl613 = BitAnd $f44_cr567 0xffffffff
+$f44_span614 = BitOr $f44_pos612 $f44_pl613
+$f44_cr615 = Call zcah::request_encrypted($f44_cr496, $f44_span610, $f44_span614, %flags)
+_ = Call 40(0, 512)
+_ = Call 34($f44_cr615)
+$f44_w616 = RegionLoad i64x1 17 0
+_ = Call 34($f44_w616)
+$f44_w617 = RegionLoad i64x1 17 1
+_ = Call 34($f44_w617)
+$f44_cr618 = Call zcactx::cookie_dump_json(413216)
+_ = Call 43(413216, $f44_cr618)
+_ = Call 33()
+$f44_gt619 = CmpGt $f44_cr615 0
+If $f44_gt619
+_ = SysWrite 1 16 0 $f44_cr615
+End
+SysExit 0
+Return 0
+End
+$f44_cr620 = Call 36(0, $f44_cr3, C_HTTP_UP.off, C_HTTP_UP.len)
+$f44_eq621 = CmpEq $f44_cr620 1
+If $f44_eq621
+$f44_cr622 = Call 35(1, 4096)
+$f44_cr623 = Call 35(2, 8192)
+$f44_cr624 = Call 35(3, 12288)
+$f44_cr625 = Call 35(4, 16384)
+_ = RegionStore i64x1 14 6 1
+$f44_gt626 = CmpGt $f44_cr625 0
+$f44_eq627 = CmpEq $f44_cr625 1
+$f44_b628 = RegionLoad u8x1 18 16384
+$f44_bi629 = Cast $f44_b628
+$f44_eq630 = CmpEq $f44_bi629 45
+$f44_ma631 = MaskAnd $f44_eq627 $f44_eq630
+$f44_nm632 = MaskNot $f44_ma631
+$f44_ma633 = MaskAnd $f44_gt626 $f44_nm632
+If $f44_ma633
+%i = 0
+Block
+Loop proof=0
+$f44_lt634 = CmpLt %i $f44_cr625
+$f44_nm635 = MaskNot $f44_lt634
+BrIf $f44_nm635 1
+$f44_t636 = Add 393216 %i
+$f44_t637 = Add 16384 %i
+$f44_b638 = RegionLoad u8x1 18 $f44_t637
+$f44_bi639 = Cast $f44_b638
+$f44_u8v640 = Cast u8x1 $f44_bi639
+_ = RegionStore u8x1 13 $f44_t636 $f44_u8v640
+%i = Add %i 1
+Br 0
+End
+End
+_ = Call zcactx::set_field(5, 393216, $f44_cr625)
+End
+$f44_cr641 = Call 31()
+$f44_t642 = Add 16384 $f44_cr641
+$f44_need643 = Add $f44_t642 0
+$f44_gtmax644 = CmpGt $f44_need643 33554432
+If $f44_gtmax644
+SysExit -2
+Return -2
+End
+$f44_rlen645 = RegionLen 15
+$f44_ltcur646 = CmpLt $f44_rlen645 $f44_need643
+If $f44_ltcur646
+$f44_diff647 = Sub $f44_need643 $f44_rlen645
+$f44_dpad648 = Add $f44_diff647 65535
+$f44_ddiv649 = Div $f44_dpad648 65536
+$f44_drnd650 = Mul $f44_ddiv649 65536
+$f44_rem651 = Sub 33554432 $f44_rlen645
+$f44_over652 = CmpGt $f44_drnd650 $f44_rem651
+If $f44_over652
+_ = RegionGrow 15 $f44_rem651
+Else
+_ = RegionGrow 15 $f44_drnd650
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt653 = CmpLt %i $f44_cr622
+$f44_nm654 = MaskNot $f44_lt653
+BrIf $f44_nm654 1
+$f44_t655 = Add 4096 %i
+$f44_b656 = RegionLoad u8x1 18 $f44_t655
+$f44_bi657 = Cast $f44_b656
+$f44_u8v658 = Cast u8x1 $f44_bi657
+_ = RegionStore u8x1 15 %i $f44_u8v658
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt659 = CmpLt %i $f44_cr623
+$f44_nm660 = MaskNot $f44_lt659
+BrIf $f44_nm660 1
+$f44_t661 = Add 4096 %i
+$f44_t662 = Add 8192 %i
+$f44_b663 = RegionLoad u8x1 18 $f44_t662
+$f44_bi664 = Cast $f44_b663
+$f44_u8v665 = Cast u8x1 $f44_bi664
+_ = RegionStore u8x1 15 $f44_t661 $f44_u8v665
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt666 = CmpLt %i $f44_cr624
+$f44_nm667 = MaskNot $f44_lt666
+BrIf $f44_nm667 1
+$f44_t668 = Add 8192 %i
+$f44_t669 = Add 12288 %i
+$f44_b670 = RegionLoad u8x1 18 $f44_t669
+$f44_bi671 = Cast $f44_b670
+$f44_u8v672 = Cast u8x1 $f44_bi671
+_ = RegionStore u8x1 15 $f44_t668 $f44_u8v672
+%i = Add %i 1
+Br 0
+End
+End
+%i = 0
+Block
+Loop proof=0
+$f44_lt673 = CmpLt %i $f44_cr641
+$f44_nm674 = MaskNot $f44_lt673
+BrIf $f44_nm674 1
+$f44_t675 = Add 16384 %i
+$f44_b676 = RegionLoad u8x1 19 %i
+$f44_bi677 = Cast $f44_b676
+$f44_u8v678 = Cast u8x1 $f44_bi677
+_ = RegionStore u8x1 15 $f44_t675 $f44_u8v678
+%i = Add %i 1
+Br 0
+End
+End
+$f44_po679 = BitAnd 0 0xffffffff
+$f44_pos680 = Shl $f44_po679 32
+$f44_pl681 = BitAnd $f44_cr622 0xffffffff
+$f44_span682 = BitOr $f44_pos680 $f44_pl681
+$f44_po683 = BitAnd 4096 0xffffffff
+$f44_pos684 = Shl $f44_po683 32
+$f44_pl685 = BitAnd $f44_cr623 0xffffffff
+$f44_span686 = BitOr $f44_pos684 $f44_pl685
+$f44_po687 = BitAnd 8192 0xffffffff
+$f44_pos688 = Shl $f44_po687 32
+$f44_pl689 = BitAnd $f44_cr624 0xffffffff
+$f44_span690 = BitOr $f44_pos688 $f44_pl689
+$f44_po691 = BitAnd 16384 0xffffffff
+$f44_pos692 = Shl $f44_po691 32
+$f44_pl693 = BitAnd $f44_cr641 0xffffffff
+$f44_span694 = BitOr $f44_pos692 $f44_pl693
+$f44_cr695 = Call zcah::upload_chunk_multipart($f44_span682, $f44_span686, $f44_span690, $f44_span694)
+_ = Call 40(0, 512)
+_ = Call 34($f44_cr695)
+$f44_w696 = RegionLoad i64x1 17 0
+_ = Call 34($f44_w696)
+$f44_w697 = RegionLoad i64x1 17 1
+_ = Call 34($f44_w697)
+$f44_gt698 = CmpGt $f44_cr695 0
+If $f44_gt698
+_ = SysWrite 1 16 0 $f44_cr695
+End
+SysExit 0
+Return 0
+End
+End 1
+
+output $fn_44
