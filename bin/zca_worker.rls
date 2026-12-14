@@ -46,6 +46,21 @@ import region zcaws.state 17
 import region zcaapi.in 18
 import region zcaapi.out 19
 import region zcaapi.meta 20
+import region base64.in 23
+import region base64.out 24
+import region tls.slots 25
+import region tls.cipher 26
+import region tls.plain 27
+import region tls.str 28
+import region httpc.tx 29
+import region httpc.rx 30
+import region httpc.body 31
+import region httpc.scratch 32
+import region httpc.meta 33
+import region ws.rx 34
+import region ws.tx 35
+import region ws.payload 36
+import region ws.meta 37
 export region zcaw.buf 21
 export region zcaw.meta 22
 
@@ -84,14 +99,14 @@ import func zcaapi::init 31
 import func zcaapi::dispatch 32
 export func zca_worker::main 70
 
-ffi 0 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64
-ffi 1 lib="libc.so.6" sym="signal" params=i64,i64 ret=i64
-ffi 2 lib="libc.so.6" sym="sigemptyset" params=ptr_mut ret=i64
-ffi 3 lib="libc.so.6" sym="sigaddset" params=ptr_mut,i64 ret=i64
-ffi 4 lib="libc.so.6" sym="sigprocmask" params=i64,ptr_ro,ptr_mut ret=i64
-ffi 5 lib="libc.so.6" sym="signalfd" params=i64,ptr_ro,i64 ret=i64
-ffi 6 lib="libc.so.6" sym="close" params=i64 ret=i64
-ffi 7 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64
+ffi 0 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64 worker_safe=true
+ffi 1 lib="libc.so.6" sym="signal" params=i64,i64 ret=i64 worker_safe=true
+ffi 2 lib="libc.so.6" sym="sigemptyset" params=ptr_mut ret=i64 worker_safe=true
+ffi 3 lib="libc.so.6" sym="sigaddset" params=ptr_mut,i64 ret=i64 worker_safe=true
+ffi 4 lib="libc.so.6" sym="sigprocmask" params=i64,ptr_ro,ptr_mut ret=i64 worker_safe=true
+ffi 5 lib="libc.so.6" sym="signalfd" params=i64,ptr_ro,i64 ret=i64 worker_safe=true
+ffi 6 lib="libc.so.6" sym="close" params=i64 ret=i64 worker_safe=true
+ffi 7 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64 worker_safe=true
 
 proof 1 rule=region_decl target=0 lo=65536 hi=65536 witness=u8:plain
 proof 2 rule=region_decl target=1 lo=0 hi=4194304 witness=u8:plain
@@ -116,6 +131,21 @@ proof 20 rule=region_decl target=19 lo=0 hi=16777216 witness=u8:plain
 proof 21 rule=region_decl target=20 lo=0 hi=64 witness=i64:plain
 proof 22 rule=region_decl target=21 lo=0 hi=8388608 witness=u8:plain
 proof 23 rule=region_decl target=22 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=23 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=24 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=25 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=26 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=27 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=28 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=29 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=30 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=31 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=32 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=33 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=34 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=35 lo=0 hi=67108880 witness=u8:plain
+proof auto rule=region_decl target=36 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=37 lo=0 hi=16 witness=i64:plain
 proof 24 rule=func_sig target=io::write_all_out lo=3 hi=i64,i64,i64 witness=i64
 proof 25 rule=func_sig target=json::init lo=0 hi=0 witness=i64
 proof 26 rule=func_sig target=json::parse lo=1 hi=i64 witness=i64
@@ -190,7 +220,7 @@ proof 94 rule=func_sig target=zca_worker::main lo=0 hi=0 witness=i64
 proof 95 rule=func_region_effect func=33 slot=none pre=owned post=owned
 func_region_effect func=io::write_all_out slots=0 pre=owned post=owned
 func_region_effect func=json::init slots=1..=4 pre=owned post=owned
-func_region_effect func=json::parse slots=1,2,3 pre=owned post=owned
+func_region_effect func=json::parse slots=1..=3 pre=owned post=owned
 func_region_effect func=json::node_kind slots=2 pre=owned post=owned
 func_region_effect func=json::node_off slots=2 pre=owned post=owned
 func_region_effect func=json::node_len slots=2 pre=owned post=owned
@@ -199,36 +229,36 @@ func_region_effect func=json::obj_find_key slots=1,2,4 pre=owned post=owned
 func_region_effect func=json::read_i64 slots=1,2 pre=owned post=owned
 func_region_effect func=json::unescape_str slots=1,2,4 pre=owned post=owned
 func_region_effect func=zcac::init slots=5..=8 pre=owned post=owned
-func_region_effect func=zcac::zero_keys slots=7 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=7,8 pre=owned post=owned
 func_region_effect func=zcactx::init slots=9,10 pre=owned post=owned
 func_region_effect func=zcactx::reset slots=9,10 pre=owned post=owned
 func_region_effect func=zcactx::set_field slots=9,10 pre=owned post=owned
 func_region_effect func=zcactx::cookie_load_json slots=9,10 pre=owned post=owned
 func_region_effect func=zcactx::cookie_dump_json slots=9,10 pre=owned post=owned
 func_region_effect func=zcactx::service_map_load_json slots=9,10 pre=owned post=owned
-func_region_effect func=zcah::init slots=11..=13 pre=owned post=owned
-func_region_effect func=zcaa::init slots=14,15 pre=owned post=owned
-func_region_effect func=zcaa::qr_start slots=5..=15 pre=owned post=owned
-func_region_effect func=zcaa::qr_poll_step slots=5..=15 pre=owned post=owned
-func_region_effect func=zcaa::qr_abort slots=15 pre=owned post=owned
-func_region_effect func=zcaa::login_cookie slots=5..=15 pre=owned post=owned
-func_region_effect func=zcaws::init slots=16,17 pre=owned post=owned
-func_region_effect func=zcaws::connect slots=5..=10,16,17 pre=owned post=owned
+func_region_effect func=zcah::init slots=5..=13,25..=33 pre=owned post=owned
+func_region_effect func=zcaa::init slots=1..=4,14,15 pre=owned post=owned
+func_region_effect func=zcaa::qr_start slots=1..=15,25..=33 pre=owned post=owned
+func_region_effect func=zcaa::qr_poll_step slots=1..=15,25..=33 pre=owned post=owned
+func_region_effect func=zcaa::qr_abort slots=14,15 pre=owned post=owned
+func_region_effect func=zcaa::login_cookie slots=1..=15,25..=33 pre=owned post=owned
+func_region_effect func=zcaws::init slots=1..=4,16,17,23..=37 pre=owned post=owned
+func_region_effect func=zcaws::connect slots=1..=4,9,10,16,17,23..=37 pre=owned post=owned
 func_region_effect func=zcaws::get_fd slots=17 pre=owned post=owned
-func_region_effect func=zcaws::poll_step slots=5..=10,16,17 pre=owned post=owned
-func_region_effect func=zcaws::request_old_messages slots=5..=10,16,17 pre=owned post=owned
-func_region_effect func=zcaws::request_old_reactions slots=5..=10,16,17 pre=owned post=owned
-func_region_effect func=zcaws::disconnect slots=16,17 pre=owned post=owned
+func_region_effect func=zcaws::poll_step slots=1..=10,16,17,25..=27,34..=37 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages slots=16,17,25..=27,35..=37 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions slots=16,17,25..=27,35..=37 pre=owned post=owned
+func_region_effect func=zcaws::disconnect slots=16,17,25..=27,35..=37 pre=owned post=owned
 func_region_effect func=zcaapi::init slots=18..=20 pre=owned post=owned
-func_region_effect func=zcaapi::dispatch slots=1..=13,18..=20 pre=owned post=owned
+func_region_effect func=zcaapi::dispatch slots=1..=13,18..=20,25..=33 pre=owned post=owned
 func_region_effect func=34 slots=21 pre=owned post=owned
-func_region_effect func=35 slots=21,1 pre=owned post=owned
+func_region_effect func=35 slots=1,21 pre=owned post=owned
 func_region_effect func=36 slots=1,21 pre=owned post=owned
 func_region_effect func=37 slots=4,21 pre=owned post=owned
 func_region_effect func=38 slots=4,9 pre=owned post=owned
 func_region_effect func=39 slots=1,9 pre=owned post=owned
 func_region_effect func=40 slots=4,16 pre=owned post=owned
-func_region_effect func=41 slots=21,18 pre=owned post=owned
+func_region_effect func=41 slots=18,21 pre=owned post=owned
 func_region_effect func=42 slots=21 pre=owned post=owned
 func_region_effect func=43 slots=4 pre=owned post=owned
 func_region_effect func=44 slots=21 pre=owned post=owned
@@ -248,16 +278,16 @@ func_region_effect func=57 slots=21,22 pre=owned post=owned
 func_region_effect func=58 slots=1,2,4 pre=owned post=owned
 func_region_effect func=59 slots=1,2,4 pre=owned post=owned
 func_region_effect func=60 slots=1..=4,9,10,21 pre=owned post=owned
-func_region_effect func=61 slots=0..=22 pre=owned post=owned
-func_region_effect func=62 slots=0..=22 pre=owned post=owned
-func_region_effect func=63 slots=5..=10,16,17,21,22 pre=owned post=owned
+func_region_effect func=61 slots=0..=37 pre=owned post=owned
+func_region_effect func=62 slots=0..=37 pre=owned post=owned
+func_region_effect func=63 slots=1..=10,16,17,21,22,25..=27,34..=37 pre=owned post=owned
 func_region_effect func=64 slots=21,22 pre=owned post=owned
 func_region_effect func=65 slots=21 pre=owned post=owned
 func_region_effect func=66 slots=21 pre=owned post=owned
 func_region_effect func=67 slots=21 pre=owned post=owned
-func_region_effect func=68 slots=0..=22 pre=owned post=owned
-func_region_effect func=69 slots=0..=22 pre=owned post=owned
-func_region_effect func=zca_worker::main slots=0..=22 pre=owned post=owned
+func_region_effect func=68 slots=0..=22,25..=27,35..=37 pre=owned post=owned
+func_region_effect func=69 slots=0..=37 pre=owned post=owned
+func_region_effect func=zca_worker::main slots=0..=37 pre=owned post=owned
 
 data seg 0 {
   S_1 = hex "7b226964223a"

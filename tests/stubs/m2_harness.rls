@@ -1,5 +1,5 @@
-# zca-rl M2 test harness executable (linked with stdlib + m1_stub + zca_auth + zca_ws)
-cap STDIO|NET|FS_WRITE|CLOCK|FFI|DIVERGE
+# zca-rl M2 test harness executable (linked with stdlib + real M1 + zca_auth + zca_ws)
+cap STDIO|NET|FS_READ|FS_WRITE|CLOCK|FFI|DIVERGE
 default fg=1 pol=simd
 
 const MASK_32 = 0xffffffff
@@ -131,8 +131,8 @@ func_region_effect func=zcactx::init slots=23,24 pre=owned post=owned
 func_region_effect func=zcactx::set_field slots=23,24 pre=owned post=owned
 func_region_effect func=zcactx::get_field slots=23,24 pre=owned post=owned
 func_region_effect func=zcactx::cookie_ingest_set_cookie slots=23,24 pre=owned post=owned
-func_region_effect func=zcactx::service_map_load_json slots=2..=5,23,24 pre=owned post=owned
-func_region_effect func=zcah::init slots=25..=27 pre=owned post=owned
+func_region_effect func=zcactx::service_map_load_json slots=23,24 pre=owned post=owned
+func_region_effect func=zcah::init slots=6..=14,19..=27 pre=owned post=owned
 func_region_effect func=zcaa::init slots=2..=5,28,29 pre=owned post=owned
 func_region_effect func=zcaa::qr_start slots=2..=14,19..=29 pre=owned post=owned
 func_region_effect func=zcaa::qr_poll_step slots=2..=14,19..=29 pre=owned post=owned
@@ -177,6 +177,7 @@ data seg 0 {
   S_TEST_IMEI = "test-imei-0001"
   S_TEST_UA = "zca-rl-test/1.0"
   S_TEST_CK = "zpw_sek=test_cookie_session; Path=/"
+  S_LOOP_DOM = "127.0.0.1"
   S_WS_JSON1 = "{\"zpw_ws\":[\""
   S_WS_JSON_MID = "\",\""
   S_WS_JSON2 = "\"]}"
@@ -616,6 +617,7 @@ Block
   End
 End
 _ = Call zcactx::set_field(6, CTX_SCRATCH, %a1_len)
+RegionStore i64x1 24 6 1
 
 # Mode: login_cookie
 $hm_sh_ck = Shl S_MODE_CK.off 32
@@ -675,7 +677,24 @@ If $hm_m_ck
     End
     $hm_cs1 = Shl CTX_SCRATCH 32
     $hm_csp = BitOr $hm_cs1 S_TEST_CK.len
-    _ = Call zcactx::cookie_ingest_set_cookie($hm_csp, 0)
+    $hm_doff = Add CTX_SCRATCH 256
+    %i = 0
+    Block
+      Loop
+        $hm_dl = CmpLt %i S_LOOP_DOM.len
+        $hm_dd = MaskNot $hm_dl
+        BrIf $hm_dd 1
+        $hm_ds = Add S_LOOP_DOM.off %i
+        $hm_db = ConstDataLoad u8x1 0 $hm_ds
+        $hm_dp = Add $hm_doff %i
+        RegionStore u8x1 23 $hm_dp $hm_db
+        %i = Add %i 1
+        Br 0
+      End
+    End
+    $hm_ds1 = Shl $hm_doff 32
+    $hm_dsp = BitOr $hm_ds1 S_LOOP_DOM.len
+    _ = Call zcactx::cookie_ingest_set_cookie($hm_csp, $hm_dsp)
   End
   %rc = Call zcaa::login_cookie(OUT_JSON_OFF)
   _ = Call 19(S_P_LOGIN.off, S_P_LOGIN.len)

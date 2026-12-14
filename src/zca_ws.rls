@@ -190,18 +190,18 @@ export func zcaws::request_old_reactions 64
 export func zcaws::disconnect 65
 
 # ---- C ABI POSIX FFI Imports ----
-ffi 0 lib="libc.so.6" sym="getaddrinfo" params=ptr_nul,ptr_nul,ptr_ro,ptr_mut ret=i64
-ffi 1 lib="libc.so.6" sym="freeaddrinfo" params=i64 ret=void
-ffi 2 lib="libc.so.6" sym="socket" params=i64,i64,i64 ret=i64
-ffi 3 lib="libc.so.6" sym="setsockopt" params=i64,i64,i64,ptr_ro,i64 ret=i64
-ffi 4 lib="libc.so.6" sym="connect" params=i64,ptr_ro,i64 ret=i64
-ffi 5 lib="libc.so.6" sym="write" params=i64,ptr_ro,i64 ret=i64
-ffi 6 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64
-ffi 7 lib="libc.so.6" sym="close" params=i64 ret=i64
-ffi 8 lib="libc.so.6" sym="memcpy" params=ptr_mut,i64,i64 ret=i64
-ffi 9 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64
-ffi 10 lib="libc.so.6" sym="fcntl" params=i64,i64,i64 ret=i64
-ffi 11 lib="libc.so.6" sym="__errno_location" params=none ret=i64
+ffi 0 lib="libc.so.6" sym="getaddrinfo" params=ptr_nul,ptr_nul,ptr_ro,ptr_mut ret=i64 worker_safe=true
+ffi 1 lib="libc.so.6" sym="freeaddrinfo" params=i64 ret=void worker_safe=true
+ffi 2 lib="libc.so.6" sym="socket" params=i64,i64,i64 ret=i64 worker_safe=true
+ffi 3 lib="libc.so.6" sym="setsockopt" params=i64,i64,i64,ptr_ro,i64 ret=i64 worker_safe=true
+ffi 4 lib="libc.so.6" sym="connect" params=i64,ptr_ro,i64 ret=i64 worker_safe=true
+ffi 5 lib="libc.so.6" sym="write" params=i64,ptr_ro,i64 ret=i64 worker_safe=true
+ffi 6 lib="libc.so.6" sym="read" params=i64,ptr_mut,i64 ret=i64 worker_safe=true
+ffi 7 lib="libc.so.6" sym="close" params=i64 ret=i64 worker_safe=true
+ffi 8 lib="libc.so.6" sym="memcpy" params=ptr_mut,i64,i64 ret=i64 worker_safe=true
+ffi 9 lib="libc.so.6" sym="poll" params=ptr_mut,i64,i64 ret=i64 worker_safe=true
+ffi 10 lib="libc.so.6" sym="fcntl" params=i64,i64,i64 ret=i64 worker_safe=true
+ffi 11 lib="libc.so.6" sym="__errno_location" params=none ret=i64 worker_safe=true
 
 # ---- Region Declarations ----
 proof auto rule=region_decl target=0 lo=0 hi=67108864 witness=u8:plain
@@ -340,7 +340,7 @@ func_region_effect func=ws::frame_fin slots=18 pre=owned post=owned
 func_region_effect func=ws::frame_opcode slots=18 pre=owned post=owned
 func_region_effect func=ws::frame_payload_len slots=18 pre=owned post=owned
 func_region_effect func=ws::frame_close_code slots=18 pre=owned post=owned
-func_region_effect func=zcac::zero_keys slots=21 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=21,22 pre=owned post=owned
 func_region_effect func=zcac::decrypt_ws_data slots=19..=22 pre=owned post=owned
 func_region_effect func=zcactx::set_field slots=23,24 pre=owned post=owned
 func_region_effect func=zcactx::get_field slots=23,24 pre=owned post=owned
@@ -365,7 +365,7 @@ func_region_effect func=54 slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=55 slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=56 slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=57 slots=24..=26 pre=owned post=owned
-func_region_effect func=58 slots=2..=5,6..=8,16..=26 pre=owned post=owned
+func_region_effect func=58 slots=2..=8,16..=26 pre=owned post=owned
 
 # ---- Exported Function Region Effects ----
 func_region_effect func=zcaws::init slots=0..=18,25,26 pre=owned post=owned

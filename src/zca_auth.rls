@@ -213,15 +213,15 @@ func_region_effect func=json::obj_find_key slots=0,1,3 pre=owned post=owned
 func_region_effect func=json::read_i64 slots=0,1 pre=owned post=owned
 func_region_effect func=json::unescape_str slots=0,1,3 pre=owned post=owned
 func_region_effect func=json::last_status slots=1 pre=owned post=owned
-func_region_effect func=zcac::zero_keys slots=15 pre=owned post=owned
+func_region_effect func=zcac::zero_keys slots=15,16 pre=owned post=owned
 func_region_effect func=zcac::generate_zalo_uuid slots=13..=16 pre=owned post=owned
 func_region_effect func=zcac::url_encode slots=13,14 pre=owned post=owned
 func_region_effect func=zcactx::set_field slots=17,18 pre=owned post=owned
 func_region_effect func=zcactx::get_field slots=17,18 pre=owned post=owned
-func_region_effect func=zcactx::service_map_load_json slots=0..=3,17,18 pre=owned post=owned
+func_region_effect func=zcactx::service_map_load_json slots=17,18 pre=owned post=owned
 func_region_effect func=zcactx::service_get_url slots=17,18 pre=owned post=owned
-func_region_effect func=zcah::request_raw slots=4..=12,17..=21 pre=owned post=owned
-func_region_effect func=zcah::request_encrypted slots=0..=21 pre=owned post=owned
+func_region_effect func=zcah::request_raw slots=4..=21 pre=owned post=owned
+func_region_effect func=zcah::request_encrypted slots=4..=21 pre=owned post=owned
 
 # ---- Internal Function Region Effects ----
 func_region_effect func=18 slots=none pre=owned post=owned

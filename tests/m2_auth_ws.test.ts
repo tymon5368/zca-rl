@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
 import { spawnSync } from "node:child_process";
-import { createCipheriv, randomBytes } from "node:crypto";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { deflateSync } from "node:zlib";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -68,11 +68,30 @@ function decodeZaloFrame(buf: Buffer): { version: number; cmd: number; subCmd: n
   return { version, cmd, subCmd, json };
 }
 
+function deriveParamsEncryptKey(zcid: string, zcidExt: string): Buffer {
+  const n = createHash("md5").update(zcidExt).digest("hex").toUpperCase();
+  const nEven = [...n].filter((_, idx) => idx % 2 === 0);
+  const zEven = [...zcid].filter((_, idx) => idx % 2 === 0);
+  const zOdd = [...zcid].filter((_, idx) => idx % 2 === 1);
+  const keyStr =
+    nEven.slice(0, 8).join("") +
+    zEven.slice(0, 12).join("") +
+    zOdd.reverse().slice(0, 12).join("");
+  return Buffer.from(keyStr, "utf8");
+}
+
+function encryptLoginResp(zcid: string, zcidExt: string, innerObj: unknown): string {
+  const key = deriveParamsEncryptKey(zcid, zcidExt);
+  const iv = Buffer.alloc(16, 0);
+  const cipher = createCipheriv("aes-256-cbc", key, iv);
+  const pt = Buffer.from(JSON.stringify(innerObj), "utf8");
+  return Buffer.concat([cipher.update(pt), cipher.final()]).toString("base64");
+}
+
 function makeEncryptedWsPayload(
   encType: 0 | 1 | 2 | 3,
   keyBytes: Buffer,
   innerObj: unknown,
-  compressGcm = true,
 ): { encrypt: number; data: string } {
   const plainUtf8 = Buffer.from(JSON.stringify(innerObj), "utf8");
   if (encType === 0) {
@@ -82,16 +101,10 @@ function makeEncryptedWsPayload(
     const deflated = deflateSync(plainUtf8);
     return { encrypt: 1, data: deflated.toString("base64") };
   }
-  if (encType === 2) {
-    const deflated = deflateSync(plainUtf8);
-    const iv = randomBytes(16);
-    const cipher = createCipheriv("aes-256-cbc", keyBytes, iv);
-    const ct = Buffer.concat([cipher.update(deflated), cipher.final()]);
-    const raw = Buffer.concat([iv, ct]).toString("base64");
-    return { encrypt: 2, data: encodeURIComponent(raw) };
-  }
-  // encType === 3: AES-256-GCM with 16-byte IV + 16-byte AAD + ciphertext + 16-byte tag
-  const payload = compressGcm ? deflateSync(plainUtf8) : plainUtf8;
+  // Real zca-js v2.2.0 & zca-rs v0.1.0 protocol:
+  // encType === 2: URL-encoded Base64(16B IV || 16B AAD || AES-GCM(deflate(plain)) || 16B tag)
+  // encType === 3: URL-encoded Base64(16B IV || 16B AAD || AES-GCM(plain) || 16B tag)
+  const payload = encType === 2 ? deflateSync(plainUtf8) : plainUtf8;
   const iv = randomBytes(16);
   const aad = randomBytes(16);
   const cipher = createCipheriv("aes-256-gcm", keyBytes, iv);
@@ -99,7 +112,7 @@ function makeEncryptedWsPayload(
   const ct = Buffer.concat([cipher.update(payload), cipher.final()]);
   const tag = cipher.getAuthTag();
   const raw = Buffer.concat([iv, aad, ct, tag]).toString("base64");
-  return { encrypt: 3, data: encodeURIComponent(raw) };
+  return { encrypt: encType, data: encodeURIComponent(raw) };
 }
 
 beforeAll(() => {
@@ -117,15 +130,20 @@ beforeAll(() => {
     }
   }
 
-  // Link stdlib + M1 stub + M2 + harness
+  // Link real stdlib + real M1 (0 stubs) + real M2 + harness
   const linkArgs = [
     "link",
+    "-O",
+    join(stdlib, "io.rls"),
+    join(stdlib, "hex.rls"),
     join(stdlib, "base64.rls"),
     join(stdlib, "json_tape.rls"),
     join(stdlib, "tls.rls"),
     join(stdlib, "http_client.rls"),
     join(stdlib, "ws_frame.rls"),
-    join(REPO_ROOT, "tests/stubs/m1_stub.rls"),
+    join(REPO_ROOT, "src/zca_crypto.rls"),
+    join(REPO_ROOT, "src/zca_context.rls"),
+    join(REPO_ROOT, "src/zca_http.rls"),
     join(REPO_ROOT, "src/zca_auth.rls"),
     join(REPO_ROOT, "src/zca_ws.rls"),
     join(REPO_ROOT, "tests/stubs/m2_harness.rls"),
@@ -230,18 +248,23 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rls)", () => {
           });
         }
         if (url.pathname === "/api/login/getLoginInfo") {
+          const zcid = url.searchParams.get("zcid") ?? "";
+          const zcidExt = url.searchParams.get("zcid_ext") ?? "";
+          expect(zcid.length).toBeGreaterThan(0);
+          expect(zcidExt.length).toBeGreaterThan(0);
           expect(url.searchParams.get("enc_ver")).toBe("v2");
           expect(url.searchParams.get("signkey")).toBeTruthy();
+          const encData = encryptLoginResp(zcid, zcidExt, {
+            uid: "9876543210",
+            zpw_enk: mockSecret,
+            zpw_service_map_v3: {
+              chat: ["https://tt-chat1-wpa.chat.zalo.me"],
+            },
+            zpw_ws: ["wss://ws1.example.invalid", "wss://ws2.example.invalid"],
+          });
           return Response.json({
             error_code: 0,
-            data: {
-              uid: "9876543210",
-              zpw_enk: mockSecret,
-              zpw_service_map_v3: {
-                chat: ["https://tt-chat1-wpa.chat.zalo.me"],
-              },
-              zpw_ws: ["wss://ws1.example.invalid", "wss://ws2.example.invalid"],
-            },
+            data: encData,
           });
         }
         if (url.pathname === "/api/login/getServerInfo") {
@@ -403,13 +426,16 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rls)", () => {
         const url = new URL(req.url);
         if (url.pathname === "/api/login/getLoginInfo") {
           expect(req.headers.get("cookie")).toContain("zpw_sek=test_cookie_session");
+          const zcid = url.searchParams.get("zcid") ?? "";
+          const zcidExt = url.searchParams.get("zcid_ext") ?? "";
+          const encData = encryptLoginResp(zcid, zcidExt, {
+            uid: "555000111",
+            zpw_enk: "COOKIE_RESTORED_SECRET_KEY==",
+            zpw_ws: ["wss://ws-a.example.invalid"],
+          });
           return Response.json({
             error_code: 0,
-            data: {
-              uid: "555000111",
-              zpw_enk: "COOKIE_RESTORED_SECRET_KEY==",
-              zpw_ws: ["wss://ws-a.example.invalid"],
-            },
+            data: encData,
           });
         }
         if (url.pathname === "/api/login/getServerInfo") {
@@ -505,7 +531,7 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rls)", () => {
               }),
             ),
           );
-          // 5. encrypt_type=2 (AES-256-CBC 16B IV + zlib): reaction (cmd=612)
+          // 5. encrypt_type=2 (AES-256-GCM 16B IV + 16B AAD + zlib): reaction (cmd=612) & typing (cmd=602)
           ws.send(
             encodeZaloFrame(
               1,
@@ -516,31 +542,25 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rls)", () => {
               }),
             ),
           );
-          // 6. encrypt_type=3 (AES-256-GCM 16B IV + 16B AAD + tag + zlib): typing (cmd=602) & friend (cmd=601)
           ws.send(
             encodeZaloFrame(
               1,
               602,
               0,
-              makeEncryptedWsPayload(
-                3,
-                cipherKeyBytes,
-                { data: { actions: [{ act_type: "typing", act: "typing", data: "\"uid\":\"42\"" }] } },
-                true,
-              ),
+              makeEncryptedWsPayload(2, cipherKeyBytes, {
+                data: { actions: [{ act_type: "typing", act: "typing", data: "\"uid\":\"42\"" }] },
+              }),
             ),
           );
+          // 6. encrypt_type=3 (AES-256-GCM 16B IV + 16B AAD raw UTF-8): friend (cmd=601)
           ws.send(
             encodeZaloFrame(
               1,
               601,
               0,
-              makeEncryptedWsPayload(
-                3,
-                cipherKeyBytes,
-                { data: { controls: [{ content: { act_type: "fr", act: "add", data: { uid: "99" } } }] } },
-                false, // raw UTF-8 after AES-GCM decrypt
-              ),
+              makeEncryptedWsPayload(3, cipherKeyBytes, {
+                data: { controls: [{ content: { act_type: "fr", act: "add", data: { uid: "99" } } }] },
+              }),
             ),
           );
           // 7. seen (cmd=502) & delivered (cmd=522)

@@ -46,6 +46,15 @@ import region zcah.meta 12
 export region zcaapi.in 13
 export region zcaapi.out 14
 export region zcaapi.meta 15
+import region tls.slots 16
+import region tls.cipher 17
+import region tls.plain 18
+import region tls.str 19
+import region httpc.tx 20
+import region httpc.rx 21
+import region httpc.body 22
+import region httpc.scratch 23
+import region httpc.meta 24
 
 import func json::init 0
 import func json::parse 1
@@ -85,6 +94,15 @@ proof 13 rule=region_decl target=12 lo=0 hi=128 witness=i64:plain
 proof 14 rule=region_decl target=13 lo=0 hi=16777216 witness=u8:plain
 proof 15 rule=region_decl target=14 lo=0 hi=16777216 witness=u8:plain
 proof 16 rule=region_decl target=15 lo=0 hi=64 witness=i64:plain
+proof auto rule=region_decl target=16 lo=0 hi=256 witness=i64:plain
+proof auto rule=region_decl target=17 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=18 lo=0 hi=1048576 witness=u8:plain
+proof auto rule=region_decl target=19 lo=0 hi=8192 witness=u8:plain
+proof auto rule=region_decl target=20 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=21 lo=0 hi=68157440 witness=u8:plain
+proof auto rule=region_decl target=22 lo=0 hi=67108864 witness=u8:plain
+proof auto rule=region_decl target=23 lo=0 hi=65536 witness=u8:plain
+proof auto rule=region_decl target=24 lo=0 hi=64 witness=i64:plain
 proof 17 rule=func_sig target=json::init lo=0 hi=0 witness=i64
 proof 18 rule=func_sig target=json::parse lo=1 hi=i64 witness=i64
 proof 19 rule=func_sig target=json::node_kind lo=1 hi=i64 witness=i64
@@ -264,7 +282,7 @@ proof 192 rule=func_sig target=zcaapi::init lo=0 hi=0 witness=i64
 proof 193 rule=func_sig target=zcaapi::dispatch lo=3 hi=i64,i64,i64 witness=i64
 proof 194 rule=func_region_effect func=19 slot=none pre=owned post=owned
 func_region_effect func=json::init slots=0..=3 pre=owned post=owned
-func_region_effect func=json::parse slots=0,1,2 pre=owned post=owned
+func_region_effect func=json::parse slots=0..=2 pre=owned post=owned
 func_region_effect func=json::node_kind slots=1 pre=owned post=owned
 func_region_effect func=json::node_off slots=1 pre=owned post=owned
 func_region_effect func=json::node_len slots=1 pre=owned post=owned
@@ -275,13 +293,13 @@ func_region_effect func=json::obj_find_key slots=0,1,3 pre=owned post=owned
 func_region_effect func=json::arr_get slots=1 pre=owned post=owned
 func_region_effect func=json::read_i64 slots=0,1 pre=owned post=owned
 func_region_effect func=json::unescape_str slots=0,1,3 pre=owned post=owned
-func_region_effect func=zcac::md5_hex slots=4,5,7 pre=owned post=owned
-func_region_effect func=zcac::encode_aes_b64 slots=4,5,6,7 pre=owned post=owned
+func_region_effect func=zcac::md5_hex slots=4..=7 pre=owned post=owned
+func_region_effect func=zcac::encode_aes_b64 slots=4..=7 pre=owned post=owned
 func_region_effect func=zcac::url_encode slots=4,5 pre=owned post=owned
 func_region_effect func=zcactx::get_field slots=8,9 pre=owned post=owned
 func_region_effect func=zcactx::service_get_url slots=8,9 pre=owned post=owned
-func_region_effect func=zcah::request_encrypted slots=4..=12 pre=owned post=owned
-func_region_effect func=zcah::upload_chunk_multipart slots=4..=12 pre=owned post=owned
+func_region_effect func=zcah::request_encrypted slots=4..=12,16..=24 pre=owned post=owned
+func_region_effect func=zcah::upload_chunk_multipart slots=4..=12,16..=24 pre=owned post=owned
 func_region_effect func=20 slots=15 pre=owned post=owned
 func_region_effect func=21 slots=10 pre=owned post=owned
 func_region_effect func=22 slots=13 pre=owned post=owned
@@ -293,8 +311,8 @@ func_region_effect func=27 slots=10 pre=owned post=owned
 func_region_effect func=28 slots=3 pre=owned post=owned
 func_region_effect func=29 slots=13 pre=owned post=owned
 func_region_effect func=30 slots=14 pre=owned post=owned
-func_region_effect func=31 slots=13,0 pre=owned post=owned
-func_region_effect func=32 slots=11,0 pre=owned post=owned
+func_region_effect func=31 slots=0,13 pre=owned post=owned
+func_region_effect func=32 slots=0,11 pre=owned post=owned
 func_region_effect func=33 slots=11,14 pre=owned post=owned
 func_region_effect func=34 slots=0,10 pre=owned post=owned
 func_region_effect func=35 slots=0,13 pre=owned post=owned
@@ -302,13 +320,13 @@ func_region_effect func=36 slots=0,3 pre=owned post=owned
 func_region_effect func=37 slots=3,13 pre=owned post=owned
 func_region_effect func=38 slots=3,10 pre=owned post=owned
 func_region_effect func=39 slots=8,10 pre=owned post=owned
-func_region_effect func=40 slots=8,4 pre=owned post=owned
-func_region_effect func=41 slots=10,4 pre=owned post=owned
-func_region_effect func=42 slots=5,4 pre=owned post=owned
+func_region_effect func=40 slots=4,8 pre=owned post=owned
+func_region_effect func=41 slots=4,10 pre=owned post=owned
+func_region_effect func=42 slots=4,5 pre=owned post=owned
 func_region_effect func=43 slots=5,10 pre=owned post=owned
 func_region_effect func=44 slots=5,13 pre=owned post=owned
 func_region_effect func=45 slots=4,10 pre=owned post=owned
-func_region_effect func=46 slots=13,10 pre=owned post=owned
+func_region_effect func=46 slots=10,13 pre=owned post=owned
 func_region_effect func=47 slots=13,14 pre=owned post=owned
 func_region_effect func=48 slots=13 pre=owned post=owned
 func_region_effect func=49 slots=3 pre=owned post=owned
@@ -322,7 +340,7 @@ func_region_effect func=56 slots=10,15 pre=owned post=owned
 func_region_effect func=57 slots=10,15 pre=owned post=owned
 func_region_effect func=58 slots=3,10,15 pre=owned post=owned
 func_region_effect func=59 slots=8,10,15 pre=owned post=owned
-func_region_effect func=60 slots=13,10,15 pre=owned post=owned
+func_region_effect func=60 slots=10,13,15 pre=owned post=owned
 func_region_effect func=61 slots=0,10,15 pre=owned post=owned
 func_region_effect func=62 slots=10,15 pre=owned post=owned
 func_region_effect func=63 slots=13,15 pre=owned post=owned
@@ -346,11 +364,11 @@ func_region_effect func=80 slots=14,15 pre=owned post=owned
 func_region_effect func=81 slots=14,15 pre=owned post=owned
 func_region_effect func=82 slots=3,14,15 pre=owned post=owned
 func_region_effect func=83 slots=8,14,15 pre=owned post=owned
-func_region_effect func=84 slots=13,14,15 pre=owned post=owned
+func_region_effect func=84 slots=13..=15 pre=owned post=owned
 func_region_effect func=85 slots=0,14,15 pre=owned post=owned
 func_region_effect func=86 slots=14,15 pre=owned post=owned
-func_region_effect func=87 slots=8,9,10,15 pre=owned post=owned
-func_region_effect func=88 slots=8,9,10,15 pre=owned post=owned
+func_region_effect func=87 slots=8..=10,15 pre=owned post=owned
+func_region_effect func=88 slots=8..=10,15 pre=owned post=owned
 func_region_effect func=89 slots=0,1,3 pre=owned post=owned
 func_region_effect func=90 slots=0,1,3,15 pre=owned post=owned
 func_region_effect func=91 slots=0,1,3,15 pre=owned post=owned
@@ -358,87 +376,87 @@ func_region_effect func=92 slots=0,1,3 pre=owned post=owned
 func_region_effect func=93 slots=0,1,3 pre=owned post=owned
 func_region_effect func=94 slots=0,1 pre=owned post=owned
 func_region_effect func=95 slots=0,1,3,15 pre=owned post=owned
-func_region_effect func=96 slots=8,9,10 pre=owned post=owned
-func_region_effect func=97 slots=4..=15 pre=owned post=owned
+func_region_effect func=96 slots=8..=10 pre=owned post=owned
+func_region_effect func=97 slots=4..=24 pre=owned post=owned
 func_region_effect func=98 slots=0,1,3,10,15 pre=owned post=owned
 func_region_effect func=99 slots=1,10,15 pre=owned post=owned
 func_region_effect func=100 slots=3,15 pre=owned post=owned
 func_region_effect func=101 slots=0,1,3,15 pre=owned post=owned
-func_region_effect func=102 slots=0..=15 pre=owned post=owned
-func_region_effect func=103 slots=0..=15 pre=owned post=owned
-func_region_effect func=104 slots=0..=15 pre=owned post=owned
-func_region_effect func=105 slots=0..=15 pre=owned post=owned
-func_region_effect func=106 slots=0..=15 pre=owned post=owned
-func_region_effect func=107 slots=0..=15 pre=owned post=owned
-func_region_effect func=108 slots=0..=15 pre=owned post=owned
-func_region_effect func=109 slots=0..=15 pre=owned post=owned
-func_region_effect func=110 slots=0..=15 pre=owned post=owned
-func_region_effect func=111 slots=0..=15 pre=owned post=owned
-func_region_effect func=112 slots=0..=15 pre=owned post=owned
-func_region_effect func=113 slots=0..=15 pre=owned post=owned
-func_region_effect func=114 slots=0..=15 pre=owned post=owned
-func_region_effect func=115 slots=0..=15 pre=owned post=owned
-func_region_effect func=116 slots=0..=15 pre=owned post=owned
-func_region_effect func=117 slots=0..=15 pre=owned post=owned
-func_region_effect func=118 slots=0..=15 pre=owned post=owned
-func_region_effect func=119 slots=0..=15 pre=owned post=owned
-func_region_effect func=120 slots=0..=15 pre=owned post=owned
-func_region_effect func=121 slots=0..=15 pre=owned post=owned
-func_region_effect func=122 slots=0..=15 pre=owned post=owned
-func_region_effect func=123 slots=0..=15 pre=owned post=owned
-func_region_effect func=124 slots=0..=15 pre=owned post=owned
-func_region_effect func=125 slots=0..=15 pre=owned post=owned
-func_region_effect func=126 slots=0..=15 pre=owned post=owned
-func_region_effect func=127 slots=0..=15 pre=owned post=owned
-func_region_effect func=128 slots=0..=15 pre=owned post=owned
-func_region_effect func=129 slots=0..=15 pre=owned post=owned
-func_region_effect func=130 slots=0..=15 pre=owned post=owned
-func_region_effect func=131 slots=0..=15 pre=owned post=owned
-func_region_effect func=132 slots=0..=15 pre=owned post=owned
-func_region_effect func=133 slots=0..=15 pre=owned post=owned
-func_region_effect func=134 slots=0..=15 pre=owned post=owned
-func_region_effect func=135 slots=0..=15 pre=owned post=owned
-func_region_effect func=136 slots=0..=15 pre=owned post=owned
-func_region_effect func=137 slots=0..=15 pre=owned post=owned
-func_region_effect func=138 slots=0..=15 pre=owned post=owned
-func_region_effect func=139 slots=0..=15 pre=owned post=owned
-func_region_effect func=140 slots=0..=15 pre=owned post=owned
-func_region_effect func=141 slots=0..=15 pre=owned post=owned
-func_region_effect func=142 slots=0..=15 pre=owned post=owned
-func_region_effect func=143 slots=0..=15 pre=owned post=owned
-func_region_effect func=144 slots=0..=15 pre=owned post=owned
-func_region_effect func=145 slots=0..=15 pre=owned post=owned
-func_region_effect func=146 slots=0..=15 pre=owned post=owned
-func_region_effect func=147 slots=0..=15 pre=owned post=owned
-func_region_effect func=148 slots=0..=15 pre=owned post=owned
-func_region_effect func=149 slots=0..=15 pre=owned post=owned
-func_region_effect func=150 slots=0..=15 pre=owned post=owned
-func_region_effect func=151 slots=0..=15 pre=owned post=owned
-func_region_effect func=152 slots=0..=15 pre=owned post=owned
-func_region_effect func=153 slots=0..=15 pre=owned post=owned
-func_region_effect func=154 slots=0..=15 pre=owned post=owned
-func_region_effect func=155 slots=0..=15 pre=owned post=owned
-func_region_effect func=156 slots=0..=15 pre=owned post=owned
-func_region_effect func=157 slots=0..=15 pre=owned post=owned
-func_region_effect func=158 slots=0..=15 pre=owned post=owned
-func_region_effect func=159 slots=0..=15 pre=owned post=owned
-func_region_effect func=160 slots=0..=15 pre=owned post=owned
-func_region_effect func=161 slots=0..=15 pre=owned post=owned
-func_region_effect func=162 slots=0..=15 pre=owned post=owned
-func_region_effect func=163 slots=0..=15 pre=owned post=owned
-func_region_effect func=164 slots=0..=15 pre=owned post=owned
-func_region_effect func=165 slots=0..=15 pre=owned post=owned
-func_region_effect func=166 slots=0..=15 pre=owned post=owned
-func_region_effect func=167 slots=0..=15 pre=owned post=owned
-func_region_effect func=168 slots=0..=15 pre=owned post=owned
-func_region_effect func=169 slots=0..=15 pre=owned post=owned
-func_region_effect func=170 slots=0..=15 pre=owned post=owned
-func_region_effect func=171 slots=0..=15 pre=owned post=owned
-func_region_effect func=172 slots=0..=15 pre=owned post=owned
-func_region_effect func=173 slots=0..=15 pre=owned post=owned
-func_region_effect func=174 slots=0..=15 pre=owned post=owned
-func_region_effect func=zcaapi::init slots=13,14,15 pre=owned post=owned
-func_region_effect func=zcaapi::dispatch slots=0..=15 pre=owned post=owned
+func_region_effect func=102 slots=0..=24 pre=owned post=owned
+func_region_effect func=103 slots=0..=24 pre=owned post=owned
+func_region_effect func=104 slots=0..=24 pre=owned post=owned
+func_region_effect func=105 slots=0..=24 pre=owned post=owned
+func_region_effect func=106 slots=0..=24 pre=owned post=owned
+func_region_effect func=107 slots=0..=24 pre=owned post=owned
+func_region_effect func=108 slots=0..=24 pre=owned post=owned
+func_region_effect func=109 slots=0..=24 pre=owned post=owned
+func_region_effect func=110 slots=0..=24 pre=owned post=owned
+func_region_effect func=111 slots=0..=24 pre=owned post=owned
+func_region_effect func=112 slots=0..=24 pre=owned post=owned
+func_region_effect func=113 slots=0..=24 pre=owned post=owned
+func_region_effect func=114 slots=0..=24 pre=owned post=owned
+func_region_effect func=115 slots=0..=24 pre=owned post=owned
+func_region_effect func=116 slots=0..=24 pre=owned post=owned
+func_region_effect func=117 slots=0..=24 pre=owned post=owned
+func_region_effect func=118 slots=0..=24 pre=owned post=owned
+func_region_effect func=119 slots=0..=24 pre=owned post=owned
+func_region_effect func=120 slots=0..=24 pre=owned post=owned
+func_region_effect func=121 slots=0..=24 pre=owned post=owned
+func_region_effect func=122 slots=0..=24 pre=owned post=owned
+func_region_effect func=123 slots=0..=24 pre=owned post=owned
+func_region_effect func=124 slots=0..=24 pre=owned post=owned
+func_region_effect func=125 slots=0..=24 pre=owned post=owned
+func_region_effect func=126 slots=0..=24 pre=owned post=owned
+func_region_effect func=127 slots=0..=24 pre=owned post=owned
+func_region_effect func=128 slots=0..=24 pre=owned post=owned
+func_region_effect func=129 slots=0..=24 pre=owned post=owned
+func_region_effect func=130 slots=0..=24 pre=owned post=owned
+func_region_effect func=131 slots=0..=24 pre=owned post=owned
+func_region_effect func=132 slots=0..=24 pre=owned post=owned
+func_region_effect func=133 slots=0..=24 pre=owned post=owned
+func_region_effect func=134 slots=0..=24 pre=owned post=owned
+func_region_effect func=135 slots=0..=24 pre=owned post=owned
+func_region_effect func=136 slots=0..=24 pre=owned post=owned
+func_region_effect func=137 slots=0..=24 pre=owned post=owned
+func_region_effect func=138 slots=0..=24 pre=owned post=owned
+func_region_effect func=139 slots=0..=24 pre=owned post=owned
+func_region_effect func=140 slots=0..=24 pre=owned post=owned
+func_region_effect func=141 slots=0..=24 pre=owned post=owned
+func_region_effect func=142 slots=0..=24 pre=owned post=owned
+func_region_effect func=143 slots=0..=24 pre=owned post=owned
+func_region_effect func=144 slots=0..=24 pre=owned post=owned
+func_region_effect func=145 slots=0..=24 pre=owned post=owned
+func_region_effect func=146 slots=0..=24 pre=owned post=owned
+func_region_effect func=147 slots=0..=24 pre=owned post=owned
+func_region_effect func=148 slots=0..=24 pre=owned post=owned
+func_region_effect func=149 slots=0..=24 pre=owned post=owned
+func_region_effect func=150 slots=0..=24 pre=owned post=owned
+func_region_effect func=151 slots=0..=24 pre=owned post=owned
+func_region_effect func=152 slots=0..=24 pre=owned post=owned
+func_region_effect func=153 slots=0..=24 pre=owned post=owned
+func_region_effect func=154 slots=0..=24 pre=owned post=owned
+func_region_effect func=155 slots=0..=24 pre=owned post=owned
+func_region_effect func=156 slots=0..=24 pre=owned post=owned
+func_region_effect func=157 slots=0..=24 pre=owned post=owned
+func_region_effect func=158 slots=0..=24 pre=owned post=owned
+func_region_effect func=159 slots=0..=24 pre=owned post=owned
+func_region_effect func=160 slots=0..=24 pre=owned post=owned
+func_region_effect func=161 slots=0..=24 pre=owned post=owned
+func_region_effect func=162 slots=0..=24 pre=owned post=owned
+func_region_effect func=163 slots=0..=24 pre=owned post=owned
+func_region_effect func=164 slots=0..=24 pre=owned post=owned
+func_region_effect func=165 slots=0..=24 pre=owned post=owned
+func_region_effect func=166 slots=0..=24 pre=owned post=owned
+func_region_effect func=167 slots=0..=24 pre=owned post=owned
+func_region_effect func=168 slots=0..=24 pre=owned post=owned
+func_region_effect func=169 slots=0..=24 pre=owned post=owned
+func_region_effect func=170 slots=0..=24 pre=owned post=owned
+func_region_effect func=171 slots=0..=24 pre=owned post=owned
+func_region_effect func=172 slots=0..=24 pre=owned post=owned
+func_region_effect func=173 slots=0..=24 pre=owned post=owned
+func_region_effect func=174 slots=0..=24 pre=owned post=owned
+func_region_effect func=zcaapi::init slots=13..=15 pre=owned post=owned
+func_region_effect func=zcaapi::dispatch slots=0..=24 pre=owned post=owned
 
 data seg 0 {
   K_TRUE = "true"
@@ -4161,7 +4179,19 @@ $f103_sk_bad = CmpLt %skey_l 1
 If $f103_sk_bad
   Return ZCA_ERR_AUTH
 End
-_ = Call 40(CTX_SCRATCH, 0, %skey_l)
+%i = 0
+Block
+  Loop
+    $f103_z0_lt = CmpLt %i %skey_l
+    $f103_z0_dn = MaskNot $f103_z0_lt
+    BrIf $f103_z0_dn 1
+    $f103_z0_p = Add CTX_SCRATCH %i
+    $f103_z0_b = Cast u8x1 0
+    RegionStore u8x1 8 $f103_z0_p $f103_z0_b
+    %i = Add %i 1
+    Br 0
+  End
+End
 %cid = Call 20()
 _ = Call 27(S_149.off, 4096, S_149.len)
 _ = Call 46($f103_fn_off, 4224, %fname_l)
@@ -4197,10 +4227,26 @@ _ = Call 56(0)
     End
     _ = Call 60(SUB_C_BASE, %tid_l)
     $f103_pl_up = Call 62()
+    %skey_l = Call zcactx::get_field(5, CTX_SCRATCH)
+    _ = Call 40(CTX_SCRATCH, 0, %skey_l)
     _ = Call 41(PARAMS_BASE, 256, $f103_pl_up)
     $f103_ksp = Call 19(0, %skey_l)
     $f103_psp = Call 19(256, $f103_pl_up)
     $f103_el_2 = Call zcac::encode_aes_b64($f103_ksp, $f103_psp, 0, 256)
+    %i = 0
+    Block
+      Loop
+        $f103_zk_lt = CmpLt %i %skey_l
+        $f103_zk_dn = MaskNot $f103_zk_lt
+        BrIf $f103_zk_dn 1
+        $f103_zk_b = Cast u8x1 0
+        RegionStore u8x1 4 %i $f103_zk_b
+        $f103_zk_p = Add CTX_SCRATCH %i
+        RegionStore u8x1 8 $f103_zk_p $f103_zk_b
+        %i = Add %i 1
+        Br 0
+      End
+    End
     $f103_el_bad = CmpLt $f103_el_2 0
     If $f103_el_bad
       Return $f103_el_2

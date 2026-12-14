@@ -1,1488 +1,111 @@
 import { describe, test, expect, beforeAll, afterAll } from "bun:test";
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { deflateSync } from "node:zlib";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createHash } from "node:crypto";
 
 const REPO_ROOT = resolve(import.meta.dir, "..");
 
 // ---------------------------------------------------------------------------
-// Pure-Rul M1/M2 loopback test stubs (placed in /tmp only during test run;
-// never committed over src/zca_{crypto,context,http,auth,ws}.rls)
+// Real Zalo crypto & binary frame helpers (1:1 with zca-js v2.2.0 & zca-rs v0.1.0)
 // ---------------------------------------------------------------------------
 
-const STUB_ZCA_CRYPTO_RLS = `# Loopback test stub for M1 zca_crypto.rls (real OpenSSL MD5 + url_encode + base64)
-cap FFI|DIVERGE
-default fg=1 pol=simd
+const SESSION_KEY_BYTES = Buffer.from("0123456789abcdef0123456789abcdef", "utf8"); // 32B AES-256 key
+const SESSION_KEY_B64 = SESSION_KEY_BYTES.toString("base64");
+const ZERO_IV = Buffer.alloc(16, 0);
 
-export region zcac.in 0
-export region zcac.out 1
-export region zcac.key 2
-export region zcac.meta 3
-
-export func zcac::init 0
-export func zcac::zero_keys 1
-export func zcac::md5_hex 2
-export func zcac::encode_aes_b64 3
-export func zcac::url_encode 4
-
-ffi 0 lib="libcrypto.so.3" sym="MD5" params=ptr_ro,i64,ptr_mut ret=i64
-
-proof 1 rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=33554432 witness=u8:plain
-proof 3 rule=region_decl target=2 lo=0 hi=512 witness=u8:plain
-proof 4 rule=region_decl target=3 lo=0 hi=64 witness=i64:plain
-proof 5 rule=func_sig target=zcac::init lo=0 hi=0 witness=i64
-proof 6 rule=func_sig target=zcac::zero_keys lo=0 hi=0 witness=i64
-proof 7 rule=func_sig target=zcac::md5_hex lo=3 hi=i64,i64,i64 witness=i64
-proof 8 rule=func_sig target=zcac::encode_aes_b64 lo=4 hi=i64,i64,i64,i64 witness=i64
-proof 9 rule=func_sig target=zcac::url_encode lo=3 hi=i64,i64,i64 witness=i64
-func_region_effect func=zcac::init slots=0..=3 pre=owned post=owned
-func_region_effect func=zcac::zero_keys slots=2 pre=owned post=owned
-func_region_effect func=zcac::md5_hex slots=0,1,3 pre=owned post=owned
-func_region_effect func=zcac::encode_aes_b64 slots=0..=3 pre=owned post=owned
-func_region_effect func=zcac::url_encode slots=0,1 pre=owned post=owned
-
-data seg 0 {
-  HEX = "0123456789abcdef"
+function aesCbcEncryptB64(key: Buffer, plain: string): string {
+  const cipher = createCipheriv(key.length === 16 ? "aes-128-cbc" : "aes-256-cbc", key, ZERO_IV);
+  return Buffer.concat([cipher.update(Buffer.from(plain, "utf8")), cipher.final()]).toString("base64");
 }
 
-$f0 = Func zcac::init
-_ = RegionNew u8x1 0 65536
-_ = RegionNew u8x1 1 65536
-_ = RegionNew u8x1 2 512
-_ = RegionNew i64x1 3 64
-End 0
-
-$f1 = Func zcac::zero_keys
-local %i = 0
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i 512
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $z = Cast u8x1 0
-    RegionStore u8x1 2 %i $z
-    %i = Add %i 1
-    Br 0
-  End
-End
-End 0
-
-$f2 = Func zcac::md5_hex
-local %in_off = 0
-local %in_len = 1
-local %out_off = 2
-local %i = 3
-$need = Add %out_off 64
-$cur = RegionLen 1
-$lt_o = CmpLt $cur $need
-If $lt_o
-  $d = Sub $need $cur
-  _ = RegionGrow 1 $d
-End
-$dig_off = Add %out_off 32
-$len16 = ConstI64 16
-RegionLease u8x1 0
-$p_in = FfiBuf i64x1 a=0 b=ptr_ro c=%in_off d=%in_len
-$p_out = FfiBuf i64x1 a=1 b=ptr_mut c=$dig_off d=$len16
-_ = FfiCall i64x1 a=0 b=$p_in c=%in_len d=$p_out
-RegionEndLease u8x1 0
-%i = 0
-Block
-  Loop
-    $lt2 = CmpLt %i 16
-    $dn2 = MaskNot $lt2
-    BrIf $dn2 1
-    $si = Add $dig_off %i
-    $bu = RegionLoad u8x1 1 $si
-    $bi = Cast $bu
-    $hi = ShrU $bi 4
-    $lo = BitAnd $bi 15
-    $hc = ConstDataLoad u8x1 0 $hi
-    $lc = ConstDataLoad u8x1 0 $lo
-    $i2 = Mul %i 2
-    $d0 = Add %out_off $i2
-    $d1 = Add $d0 1
-    RegionStore u8x1 1 $d0 $hc
-    RegionStore u8x1 1 $d1 $lc
-    %i = Add %i 1
-    Br 0
-  End
-End
-End 32
-
-$f3 = Func zcac::encode_aes_b64
-local %kspan = 0
-local %pspan = 1
-local %use_hex = 2
-local %out_off = 3
-local %poff = 4
-local %plen = 5
-local %i = 6
-$ps = ShrU %pspan 32
-%poff = BitAnd $ps 0xFFFFFFFF
-%plen = BitAnd %pspan 0xFFFFFFFF
-$need3 = Add %out_off %plen
-$need3b = Add $need3 16
-$cur3 = RegionLen 1
-$lt3 = CmpLt $cur3 $need3b
-If $lt3
-  $d3 = Sub $need3b $cur3
-  _ = RegionGrow 1 $d3
-End
-%i = 0
-Block
-  Loop
-    $lt3b = CmpLt %i %plen
-    $dn3 = MaskNot $lt3b
-    BrIf $dn3 1
-    $si3 = Add %poff %i
-    $b3 = RegionLoad u8x1 0 $si3
-    $di3 = Add %out_off %i
-    RegionStore u8x1 1 $di3 $b3
-    %i = Add %i 1
-    Br 0
-  End
-End
-End %plen
-
-$f4 = Func zcac::url_encode
-local %in_off = 0
-local %in_len = 1
-local %out_off = 2
-local %i = 3
-local %o = 4
-$need4 = Mul %in_len 3
-$need4b = Add %out_off $need4
-$need4c = Add $need4b 16
-$cur4 = RegionLen 1
-$lt4 = CmpLt $cur4 $need4c
-If $lt4
-  $d4 = Sub $need4c $cur4
-  _ = RegionGrow 1 $d4
-End
-%i = 0
-%o = %out_off
-Block
-  Loop
-    $lt4b = CmpLt %i %in_len
-    $dn4 = MaskNot $lt4b
-    BrIf $dn4 1
-    $si4 = Add %in_off %i
-    $bu4 = RegionLoad u8x1 0 $si4
-    $bi4 = Cast $bu4
-    $gA = CmpGt $bi4 64
-    $lZ = CmpLt $bi4 91
-    $isU = MaskAnd $gA $lZ
-    $ga = CmpGt $bi4 96
-    $lz = CmpLt $bi4 123
-    $isL = MaskAnd $ga $lz
-    $g0 = CmpGt $bi4 47
-    $l9 = CmpLt $bi4 58
-    $isD = MaskAnd $g0 $l9
-    $is_dash = CmpEq $bi4 45
-    $is_und = CmpEq $bi4 95
-    $is_dot = CmpEq $bi4 46
-    $ok1 = MaskOr $isU $isL
-    $ok2 = MaskOr $ok1 $isD
-    $ok3 = MaskOr $ok2 $is_dash
-    $ok4 = MaskOr $ok3 $is_und
-    $safe = MaskOr $ok4 $is_dot
-    If $safe
-      RegionStore u8x1 1 %o $bu4
-      %o = Add %o 1
-    Else
-      $pct = Cast u8x1 37
-      RegionStore u8x1 1 %o $pct
-      $o1 = Add %o 1
-      $hi4 = ShrU $bi4 4
-      $lo4 = BitAnd $bi4 15
-      $hc4 = ConstDataLoad u8x1 0 $hi4
-      $lc4 = ConstDataLoad u8x1 0 $lo4
-      RegionStore u8x1 1 $o1 $hc4
-      $o2 = Add %o 2
-      RegionStore u8x1 1 $o2 $lc4
-      %o = Add %o 3
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-$olen4 = Sub %o %out_off
-End $olen4
-
-output $f4
-`;
-
-const STUB_ZCA_CONTEXT_RLS = `# Loopback test stub for M1 zca_context.rls
-cap FFI|DIVERGE
-default fg=1 pol=simd
-
-export region zcactx.buf 0
-export region zcactx.idx 1
-
-export func zcactx::init 0
-export func zcactx::reset 1
-export func zcactx::set_field 2
-export func zcactx::get_field 3
-export func zcactx::cookie_load_json 4
-export func zcactx::cookie_dump_json 5
-export func zcactx::service_map_load_json 6
-export func zcactx::service_get_url 7
-
-proof 1 rule=region_decl target=0 lo=0 hi=524288 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=2048 witness=i64:plain
-proof 3 rule=func_sig target=zcactx::init lo=0 hi=0 witness=i64
-proof 4 rule=func_sig target=zcactx::reset lo=0 hi=0 witness=i64
-proof 5 rule=func_sig target=zcactx::set_field lo=3 hi=i64,i64,i64 witness=i64
-proof 6 rule=func_sig target=zcactx::get_field lo=2 hi=i64,i64 witness=i64
-proof 7 rule=func_sig target=zcactx::cookie_load_json lo=1 hi=i64 witness=i64
-proof 8 rule=func_sig target=zcactx::cookie_dump_json lo=1 hi=i64 witness=i64
-proof 9 rule=func_sig target=zcactx::service_map_load_json lo=1 hi=i64 witness=i64
-proof 10 rule=func_sig target=zcactx::service_get_url lo=2 hi=i64,i64 witness=i64
-func_region_effect func=zcactx::init slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::reset slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::set_field slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::get_field slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::cookie_load_json slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::cookie_dump_json slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::service_map_load_json slots=0,1 pre=owned post=owned
-func_region_effect func=zcactx::service_get_url slots=0,1 pre=owned post=owned
-
-data seg 0 {
-  EMPTY_ARR = "[]"
+function aesCbcDecryptUtf8(key: Buffer, b64: string): string {
+  const decipher = createDecipheriv(key.length === 16 ? "aes-128-cbc" : "aes-256-cbc", key, ZERO_IV);
+  return Buffer.concat([decipher.update(Buffer.from(b64, "base64")), decipher.final()]).toString("utf8");
 }
 
-# Layout in zcactx.buf:
-#   field k (1..7): offset = k * 4096, len stored in zcactx.idx[100 + k]
-#   cookies JSON:   offset = 65536,    len stored in zcactx.idx[120]
-#   service_map:    offset = 131072,   len stored in zcactx.idx[121]
-
-$f0 = Func zcactx::init
-_ = RegionNew u8x1 0 524288
-_ = RegionNew i64x1 1 2048
-RegionStore i64x1 1 0 645
-RegionStore i64x1 1 1 30
-End 0
-
-$f1 = Func zcactx::reset
-local %i = 0
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i 4096
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $o5 = Add 20480 %i
-    $z = Cast u8x1 0
-    RegionStore u8x1 0 $o5 $z
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 1 105 0
-RegionStore i64x1 1 120 0
-RegionStore i64x1 1 2 0
-End 0
-
-$f2 = Func zcactx::set_field
-local %fid = 0
-local %off = 1
-local %len = 2
-local %i = 3
-$bad1 = CmpLt %fid 1
-$bad2 = CmpGt %fid 7
-$bad = MaskOr $bad1 $bad2
-If $bad
-  Return -1
-End
-$base = Mul %fid 4096
-%i = 0
-Block
-  Loop
-    $lt2 = CmpLt %i %len
-    $dn2 = MaskNot $lt2
-    BrIf $dn2 1
-    $si = Add %off %i
-    $b = RegionLoad u8x1 0 $si
-    $di = Add $base %i
-    RegionStore u8x1 0 $di $b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$li = Add 100 %fid
-RegionStore i64x1 1 $li %len
-End 0
-
-$f3 = Func zcactx::get_field
-local %fid = 0
-local %dst = 1
-local %i = 2
-$bad3 = CmpLt %fid 1
-$bad4 = CmpGt %fid 7
-$badb = MaskOr $bad3 $bad4
-If $badb
-  Return -1
-End
-$li3 = Add 100 %fid
-$len3 = RegionLoad i64x1 1 $li3
-$base3 = Mul %fid 4096
-%i = 0
-Block
-  Loop
-    $lt3 = CmpLt %i $len3
-    $dn3 = MaskNot $lt3
-    BrIf $dn3 1
-    $si3 = Add $base3 %i
-    $b3 = RegionLoad u8x1 0 $si3
-    $di3 = Add %dst %i
-    RegionStore u8x1 0 $di3 $b3
-    %i = Add %i 1
-    Br 0
-  End
-End
-End $len3
-
-$f4 = Func zcactx::cookie_load_json
-local %span = 0
-local %off = 1
-local %len = 2
-local %i = 3
-$s4 = ShrU %span 32
-%off = BitAnd $s4 0xFFFFFFFF
-%len = BitAnd %span 0xFFFFFFFF
-%i = 0
-Block
-  Loop
-    $lt4 = CmpLt %i %len
-    $dn4 = MaskNot $lt4
-    BrIf $dn4 1
-    $si4 = Add %off %i
-    $b4 = RegionLoad u8x1 0 $si4
-    $di4 = Add 65536 %i
-    RegionStore u8x1 0 $di4 $b4
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 1 120 %len
-RegionStore i64x1 1 3 1
-End 1
-
-$f5 = Func zcactx::cookie_dump_json
-local %dst = 0
-local %i = 1
-$clen = RegionLoad i64x1 1 120
-$has = CmpGt $clen 0
-If $has
-  %i = 0
-  Block
-    Loop
-      $lt5 = CmpLt %i $clen
-      $dn5 = MaskNot $lt5
-      BrIf $dn5 1
-      $si5 = Add 65536 %i
-      $b5 = RegionLoad u8x1 0 $si5
-      $di5 = Add %dst %i
-      RegionStore u8x1 0 $di5 $b5
-      %i = Add %i 1
-      Br 0
-    End
-  End
-  Return $clen
-End
-$b5a = ConstDataLoad u8x1 0 0
-$b5b = ConstDataLoad u8x1 0 1
-RegionStore u8x1 0 %dst $b5a
-$d5b = Add %dst 1
-RegionStore u8x1 0 $d5b $b5b
-End 2
-
-$f6 = Func zcactx::service_map_load_json
-local %span = 0
-$len6 = BitAnd %span 0xFFFFFFFF
-RegionStore i64x1 1 121 $len6
-End 16
-
-$f7 = Func zcactx::service_get_url
-local %svc_id = 0
-local %dst = 1
-local %i = 2
-# Reject svc_id > 16 to prove fallback to 1..16 works cleanly!
-$ov = CmpGt %svc_id 16
-If $ov
-  Return -1
-End
-# Return field 6 (base_url_override)
-$blen = RegionLoad i64x1 1 106
-$no_b = CmpLt $blen 1
-If $no_b
-  Return -10
-End
-%i = 0
-Block
-  Loop
-    $lt7 = CmpLt %i $blen
-    $dn7 = MaskNot $lt7
-    BrIf $dn7 1
-    $si7 = Add 24576 %i
-    $b7 = RegionLoad u8x1 0 $si7
-    $di7 = Add %dst %i
-    RegionStore u8x1 0 $di7 $b7
-    %i = Add %i 1
-    Br 0
-  End
-End
-End $blen
-
-output $f7
-`;
-
-const STUB_ZCA_HTTP_RLS = `# Loopback TCP HTTP/1.1 test stub for M1 zca_http.rls (talks to real 127.0.0.1 mock Zalo server)
-cap NET|FS_READ|CLOCK|FFI|DIVERGE
-default fg=1 pol=simd
-
-import region zcac.in 0
-import region zcac.out 1
-import region zcac.key 2
-import region zcac.meta 3
-import region zcactx.buf 4
-import region zcactx.idx 5
-export region zcah.req 6
-export region zcah.resp 7
-export region zcah.meta 8
-
-export func zcah::init 0
-export func zcah::request_encrypted 5
-export func zcah::upload_chunk_multipart 6
-
-proof 1 rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=33554432 witness=u8:plain
-proof 3 rule=region_decl target=2 lo=0 hi=512 witness=u8:plain
-proof 4 rule=region_decl target=3 lo=0 hi=64 witness=i64:plain
-proof 5 rule=region_decl target=4 lo=0 hi=524288 witness=u8:plain
-proof 6 rule=region_decl target=5 lo=0 hi=2048 witness=i64:plain
-proof 7 rule=region_decl target=6 lo=0 hi=33554432 witness=u8:plain
-proof 8 rule=region_decl target=7 lo=0 hi=33554432 witness=u8:plain
-proof 9 rule=region_decl target=8 lo=0 hi=128 witness=i64:plain
-proof 10 rule=func_sig target=zcah::init lo=0 hi=0 witness=i64
-proof 11 rule=func_sig target=1 lo=3 hi=i64,i64,i64 witness=i64
-proof 12 rule=func_sig target=2 lo=3 hi=i64,i64,i64 witness=i64
-proof 13 rule=func_sig target=3 lo=2 hi=i64,i64 witness=i64
-proof 14 rule=func_sig target=4 lo=4 hi=i64,i64,i64,i64 witness=i64
-proof 15 rule=func_sig target=zcah::request_encrypted lo=4 hi=i64,i64,i64,i64 witness=i64
-proof 16 rule=func_sig target=zcah::upload_chunk_multipart lo=4 hi=i64,i64,i64,i64 witness=i64
-func_region_effect func=zcah::init slots=6..=8 pre=owned post=owned
-func_region_effect func=1 slots=6,8 pre=owned post=owned
-func_region_effect func=2 slots=6,8 pre=owned post=owned
-func_region_effect func=3 slots=6,8 pre=owned post=owned
-func_region_effect func=4 slots=6,7,8 pre=owned post=owned
-func_region_effect func=zcah::request_encrypted slots=0..=8 pre=owned post=owned
-func_region_effect func=zcah::upload_chunk_multipart slots=0..=8 pre=owned post=owned
-
-data seg 0 {
-  K_POST = "POST "
-  K_HTTP = " HTTP/1.1"
-  K_CRLF = hex "0d0a"
-  K_HOST = "Host: 127.0.0.1"
-  K_CONN = "Connection: close"
-  K_XMETH = "X-Zca-Method: "
-  K_XFLAGS = "X-Zca-Flags: "
-  K_GET = "GET"
-  K_POSTW = "POST"
-  K_CLEN = "Content-Length: "
-  K_CT_JSON = "Content-Type: application/json"
-  K_CT_MP = "Content-Type: multipart/form-data; boundary=ZcaRlStubBoundary"
-  K_MP1 = "--ZcaRlStubBoundary"
-  K_MP2 = "Content-Disposition: form-data; name="
-  K_MP3 = "; filename="
-  K_MP4 = "Content-Type: application/octet-stream"
-  K_MPEND = "--ZcaRlStubBoundary--"
-  K_ZERR = "x-zalo-error-code:"
+function deriveParamsEncryptKey(zcid: string, zcidExt: string): Buffer {
+  const n = createHash("md5").update(zcidExt).digest("hex").toUpperCase();
+  const nEven = [...n].filter((_, idx) => idx % 2 === 0);
+  const zEven = [...zcid].filter((_, idx) => idx % 2 === 0);
+  const zOdd = [...zcid].filter((_, idx) => idx % 2 === 1);
+  const keyStr =
+    nEven.slice(0, 8).join("") +
+    zEven.slice(0, 12).join("") +
+    zOdd.reverse().slice(0, 12).join("");
+  return Buffer.from(keyStr, "utf8");
 }
 
-# Staging buffer in zcah.req at TX_BASE = 25165824 (24 MiB), sockaddr at 25165000
-# zcah.meta[10] = tx_cur, zcah.meta[11] = parsed_port, zcah.meta[12] = path_off, zcah.meta[13] = path_len
-
-$f0 = Func zcah::init
-_ = RegionNew u8x1 6 29360128
-_ = RegionNew u8x1 7 4194304
-_ = RegionNew i64x1 8 128
-RegionStore i64x1 8 3 30000
-End 0
-
-# func 1: tx_seg(seg_off, seg_len, dummy)
-$f1 = Func 1
-local %so = 0
-local %sl = 1
-local %dm = 2
-local %i = 3
-local %c = 4
-%c = RegionLoad i64x1 8 10
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i %sl
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $si = Add %so %i
-    $b = ConstDataLoad u8x1 0 $si
-    $di = Add %c %i
-    RegionStore u8x1 6 $di $b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$c2 = Add %c %sl
-RegionStore i64x1 8 10 $c2
-End $c2
-
-# func 2: tx_copy_req(src_off, len, dummy)
-$f2 = Func 2
-local %so = 0
-local %sl = 1
-local %dm = 2
-local %i = 3
-local %c = 4
-%c = RegionLoad i64x1 8 10
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i %sl
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $si = Add %so %i
-    $b = RegionLoad u8x1 6 $si
-    $di = Add %c %i
-    RegionStore u8x1 6 $di $b
-    %i = Add %i 1
-    Br 0
-  End
-End
-$c2 = Add %c %sl
-RegionStore i64x1 8 10 $c2
-End $c2
-
-# func 3: tx_i64(val, dummy)
-$f3 = Func 3
-local %val = 0
-local %dm = 1
-local %v = 2
-local %st = 3
-local %ep = 4
-local %lo = 5
-local %hi = 6
-%v = %val
-$z = CmpEq %v 0
-If $z
-  $c0 = RegionLoad i64x1 8 10
-  $ch0 = Cast u8x1 48
-  RegionStore u8x1 6 $c0 $ch0
-  $c1 = Add $c0 1
-  RegionStore i64x1 8 10 $c1
-  Return 0
-End
-%st = RegionLoad i64x1 8 10
-Block
-  Loop
-    $gt = CmpGt %v 0
-    $dn = MaskNot $gt
-    BrIf $dn 1
-    $d = Rem %v 10
-    $ch = Add $d 48
-    $cb = Cast u8x1 $ch
-    $c = RegionLoad i64x1 8 10
-    RegionStore u8x1 6 $c $cb
-    $cn = Add $c 1
-    RegionStore i64x1 8 10 $cn
-    %v = Div %v 10
-    Br 0
-  End
-End
-%ep = RegionLoad i64x1 8 10
-%lo = %st
-%hi = Sub %ep 1
-Block
-  Loop
-    $lt = CmpLt %lo %hi
-    $dn2 = MaskNot $lt
-    BrIf $dn2 1
-    $a = RegionLoad u8x1 6 %lo
-    $b = RegionLoad u8x1 6 %hi
-    RegionStore u8x1 6 %lo $b
-    RegionStore u8x1 6 %hi $a
-    %lo = Add %lo 1
-    %hi = Sub %hi 1
-    Br 0
-  End
-End
-End 0
-
-# func 4: do_http_exchange(url_off, url_len, tx_len, dummy) -> body_len | <0
-$f4 = Func 4
-local %uoff = 0
-local %ulen = 1
-local %tx_len = 2
-local %dm = 3
-local %i = 4
-local %port = 5
-local %fd = 6
-local %sent = 7
-local %got = 8
-local %hdr_end = 9
-local %zcode = 10
-local %scan = 11
-# Parse port from http://127.0.0.1:<port>/... (find second ':')
-%port = 0
-%i = 7
-Block
-  Loop
-    $lt = CmpLt %i %ulen
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $p = Add %uoff %i
-    $bu = RegionLoad u8x1 6 $p
-    $bi = Cast $bu
-    $isc = CmpEq $bi 58
-    If $isc
-      %i = Add %i 1
-      Block
-        Loop
-          $lt2 = CmpLt %i %ulen
-          $dn2 = MaskNot $lt2
-          BrIf $dn2 1
-          $p2 = Add %uoff %i
-          $bu2 = RegionLoad u8x1 6 $p2
-          $bi2 = Cast $bu2
-          $lo = CmpLt $bi2 48
-          $hi = CmpGt $bi2 57
-          $stop = MaskOr $lo $hi
-          BrIf $stop 1
-          $d = Sub $bi2 48
-          $p10 = Mul %port 10
-          %port = Add $p10 $d
-          %i = Add %i 1
-          Br 0
-        End
-      End
-      Br 2
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-# Build 16-byte sockaddr_in at zcah.req[25165000..+16]
-$sa = ConstI64 25165000
-$b2 = Cast u8x1 2
-$b0 = Cast u8x1 0
-$phi = ShrU %port 8
-$phib = Cast u8x1 $phi
-$plob = Cast u8x1 %port
-$b127 = Cast u8x1 127
-$b1 = Cast u8x1 1
-RegionStore u8x1 6 25165000 $b2
-RegionStore u8x1 6 25165001 $b0
-RegionStore u8x1 6 25165002 $phib
-RegionStore u8x1 6 25165003 $plob
-RegionStore u8x1 6 25165004 $b127
-RegionStore u8x1 6 25165005 $b0
-RegionStore u8x1 6 25165006 $b0
-RegionStore u8x1 6 25165007 $b1
-RegionStore u8x1 6 25165008 $b0
-RegionStore u8x1 6 25165009 $b0
-RegionStore u8x1 6 25165010 $b0
-RegionStore u8x1 6 25165011 $b0
-RegionStore u8x1 6 25165012 $b0
-RegionStore u8x1 6 25165013 $b0
-RegionStore u8x1 6 25165014 $b0
-RegionStore u8x1 6 25165015 $b0
-$af = ConstI64 2
-$st = ConstI64 1
-$z0 = ConstI64 0
-$fd_r = SysSocket i64x1 a=$af b=$st c=$z0
-%fd = $fd_r
-$fb = CmpLt %fd 0
-If $fb
-  Return -6
-End
-$len16 = ConstI64 16
-$fd_v = Add %fd 0
-$cr = SysConnect i64x1 a=$fd_v b=6 c=$sa d=$len16
-$cb = CmpLt $cr 0
-If $cb
-  _ = SysClose %fd
-  Return -6
-End
-# Write all tx bytes from zcah.req[25165824..+tx_len]
-%sent = 0
-Block
-  Loop
-    $ltw = CmpLt %sent %tx_len
-    $dnw = MaskNot $ltw
-    BrIf $dnw 1
-    $offw = Add 25165824 %sent
-    $remw = Sub %tx_len %sent
-    $fdw = Add %fd 0
-    $nw = SysWrite i64x1 a=$fdw b=6 c=$offw d=$remw
-    $wb = CmpLt $nw 1
-    If $wb
-      _ = SysClose %fd
-      Return -6
-    End
-    %sent = Add %sent $nw
-    Br 0
-  End
-End
-# Read entire HTTP response into zcah.resp[2097152..] (upper half scratch)
-%got = 0
-Block
-  Loop
-    $cap = Sub 2097152 %got
-    $okc = CmpGt $cap 0
-    $dnc = MaskNot $okc
-    BrIf $dnc 1
-    $offr = Add 2097152 %got
-    $fdr = Add %fd 0
-    $nr = SysRead i64x1 a=$fdr b=7 c=$offr d=$cap
-    $eof = CmpLt $nr 1
-    If $eof
-      Br 2
-    End
-    %got = Add %got $nr
-    Br 0
-  End
-End
-_ = SysClose %fd
-# Parse HTTP status (3 digits at offset 9..12)
-$s0u = RegionLoad u8x1 7 2097161
-$s1u = RegionLoad u8x1 7 2097162
-$s2u = RegionLoad u8x1 7 2097163
-$s0 = Cast $s0u
-$s1 = Cast $s1u
-$s2 = Cast $s2u
-$s0i = Sub $s0 48
-$s1i = Sub $s1 48
-$s2i = Sub $s2 48
-$st1 = Mul $s0i 100
-$st2 = Mul $s1i 10
-$st3 = Add $st1 $st2
-$status = Add $st3 $s2i
-RegionStore i64x1 8 0 $status
-RegionStore i64x1 8 1 0
-# Find \r\n\r\n
-%hdr_end = -1
-%i = 0
-$lim = Sub %got 3
-Block
-  Loop
-    $lth = CmpLt %i $lim
-    $dnh = MaskNot $lth
-    BrIf $dnh 1
-    $o0 = Add 2097152 %i
-    $o1 = Add $o0 1
-    $o2 = Add $o0 2
-    $o3 = Add $o0 3
-    $h0 = RegionLoad u8x1 7 $o0
-    $h1 = RegionLoad u8x1 7 $o1
-    $h2 = RegionLoad u8x1 7 $o2
-    $h3 = RegionLoad u8x1 7 $o3
-    $h0i = Cast $h0
-    $h1i = Cast $h1
-    $h2i = Cast $h2
-    $h3i = Cast $h3
-    $e0 = CmpEq $h0i 13
-    $e1 = CmpEq $h1i 10
-    $e2 = CmpEq $h2i 13
-    $e3 = CmpEq $h3i 10
-    $ea = MaskAnd $e0 $e1
-    $eb = MaskAnd $e2 $e3
-    $ef = MaskAnd $ea $eb
-    If $ef
-      %hdr_end = Add %i 4
-      Br 2
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-$no_h = CmpLt %hdr_end 0
-If $no_h
-  Return -8
-End
-# Check header for "x-zalo-error-code:" (case-insensitive)
-%zcode = 0
-%scan = 0
-Block
-  Loop
-    $lts = CmpLt %scan %hdr_end
-    $dns = MaskNot $lts
-    BrIf $dns 1
-    $so = Add 2097152 %scan
-    $sb = RegionLoad u8x1 7 $so
-    $si = Cast $sb
-    $isx = CmpEq $si 120
-    $isX = CmpEq $si 88
-    $mx = MaskOr $isx $isX
-    If $mx
-      $so2 = Add $so 1
-      $sb2 = RegionLoad u8x1 7 $so2
-      $si2 = Cast $sb2
-      $isd = CmpEq $si2 45
-      $so3 = Add $so 2
-      $sb3 = RegionLoad u8x1 7 $so3
-      $si3 = Cast $sb3
-      $isz = CmpEq $si3 122
-      $isZ = CmpEq $si3 90
-      $mz = MaskOr $isz $isZ
-      $mzd = MaskAnd $isd $mz
-      If $mzd
-        # Jump to ':' at offset +17 and parse integer
-        $co = Add %scan 18
-        $co_ok = CmpLt $co %hdr_end
-        If $co_ok
-          %i = $co
-          Block
-            Loop
-              $ltz = CmpLt %i %hdr_end
-              $dnz = MaskNot $ltz
-              BrIf $dnz 1
-              $zo = Add 2097152 %i
-              $zb = RegionLoad u8x1 7 $zo
-              $zi = Cast $zb
-              $issp = CmpEq $zi 32
-              If $issp
-                %i = Add %i 1
-                Br 1
-              End
-              $is_lo = CmpLt $zi 48
-              $is_hi = CmpGt $zi 57
-              $done_z = MaskOr $is_lo $is_hi
-              BrIf $done_z 1
-              $zd = Sub $zi 48
-              $z10 = Mul %zcode 10
-              %zcode = Add $z10 $zd
-              %i = Add %i 1
-              Br 0
-            End
-          End
-        End
-      End
-    End
-    %scan = Add %scan 1
-    Br 0
-  End
-End
-$has_ze = CmpGt %zcode 0
-If $has_ze
-  RegionStore i64x1 8 1 %zcode
-  Return -9
-End
-# Copy body to zcah.resp[0..blen]
-$blen = Sub %got %hdr_end
-%i = 0
-Block
-  Loop
-    $ltb = CmpLt %i $blen
-    $dnb = MaskNot $ltb
-    BrIf $dnb 1
-    $bs = Add 2097152 %hdr_end
-    $bs2 = Add $bs %i
-    $bb = RegionLoad u8x1 7 $bs2
-    RegionStore u8x1 7 %i $bb
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 8 2 $blen
-End $blen
-
-$f5 = Func zcah::request_encrypted
-local %method = 0
-local %url_sp = 1
-local %json_sp = 2
-local %flags = 3
-local %uoff = 4
-local %ulen = 5
-local %joff = 6
-local %jlen = 7
-local %poff = 8
-local %plen = 9
-local %i = 10
-$us = ShrU %url_sp 32
-%uoff = BitAnd $us 0xFFFFFFFF
-%ulen = BitAnd %url_sp 0xFFFFFFFF
-$js = ShrU %json_sp 32
-%joff = BitAnd $js 0xFFFFFFFF
-%jlen = BitAnd %json_sp 0xFFFFFFFF
-# Find path start (first '/' after http://)
-%poff = %uoff
-%plen = 0
-%i = 7
-Block
-  Loop
-    $lt = CmpLt %i %ulen
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $p = Add %uoff %i
-    $b = RegionLoad u8x1 6 $p
-    $bi = Cast $b
-    $iss = CmpEq $bi 47
-    If $iss
-      %poff = $p
-      %plen = Sub %ulen %i
-      Br 2
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 8 10 25165824
-_ = Call 1(K_POST.off, K_POST.len, 0)
-_ = Call 2(%poff, %plen, 0)
-_ = Call 1(K_HTTP.off, K_HTTP.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_HOST.off, K_HOST.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CONN.off, K_CONN.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_XMETH.off, K_XMETH.len, 0)
-$is_get = CmpEq %method 1
-If $is_get
-  _ = Call 1(K_GET.off, K_GET.len, 0)
-Else
-  _ = Call 1(K_POSTW.off, K_POSTW.len, 0)
-End
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_XFLAGS.off, K_XFLAGS.len, 0)
-_ = Call 3(%flags, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CT_JSON.off, K_CT_JSON.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CLEN.off, K_CLEN.len, 0)
-_ = Call 3(%jlen, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 2(%joff, %jlen, 0)
-$tx_end = RegionLoad i64x1 8 10
-$tx_len = Sub $tx_end 25165824
-$rc = Call 4(%uoff, %ulen, $tx_len, 0)
-End $rc
-
-$f6 = Func zcah::upload_chunk_multipart
-local %url_sp = 0
-local %fld_sp = 1
-local %fnm_sp = 2
-local %chk_sp = 3
-local %uoff = 4
-local %ulen = 5
-local %foff = 6
-local %flen = 7
-local %noff = 8
-local %nlen = 9
-local %coff = 10
-local %clen = 11
-local %poff = 12
-local %plen = 13
-local %i = 14
-$us2 = ShrU %url_sp 32
-%uoff = BitAnd $us2 0xFFFFFFFF
-%ulen = BitAnd %url_sp 0xFFFFFFFF
-$fs2 = ShrU %fld_sp 32
-%foff = BitAnd $fs2 0xFFFFFFFF
-%flen = BitAnd %fld_sp 0xFFFFFFFF
-$ns2 = ShrU %fnm_sp 32
-%noff = BitAnd $ns2 0xFFFFFFFF
-%nlen = BitAnd %fnm_sp 0xFFFFFFFF
-$cs2 = ShrU %chk_sp 32
-%coff = BitAnd $cs2 0xFFFFFFFF
-%clen = BitAnd %chk_sp 0xFFFFFFFF
-%poff = %uoff
-%plen = 0
-%i = 7
-Block
-  Loop
-    $lt = CmpLt %i %ulen
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $p = Add %uoff %i
-    $b = RegionLoad u8x1 6 $p
-    $bi = Cast $b
-    $iss = CmpEq $bi 47
-    If $iss
-      %poff = $p
-      %plen = Sub %ulen %i
-      Br 2
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-# Compute multipart body length for stub form-data payload
-$bpart1 = Add K_MP1.len 2
-$bpart2 = Add $bpart1 K_MP2.len
-$bpart3 = Add $bpart2 1
-$bpart4 = Add $bpart3 %flen
-$bpart5 = Add $bpart4 1
-$bpart6 = Add $bpart5 K_MP3.len
-$bpart7 = Add $bpart6 1
-$bpart8 = Add $bpart7 %nlen
-$bpart9 = Add $bpart8 3
-$bpart10 = Add $bpart9 K_MP4.len
-$bpart11 = Add $bpart10 4
-$bpart12 = Add $bpart11 %clen
-$bpart13 = Add $bpart12 2
-$bpart14 = Add $bpart13 K_MPEND.len
-$body_len = Add $bpart14 2
-
-RegionStore i64x1 8 10 25165824
-_ = Call 1(K_POST.off, K_POST.len, 0)
-_ = Call 2(%poff, %plen, 0)
-_ = Call 1(K_HTTP.off, K_HTTP.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_HOST.off, K_HOST.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CONN.off, K_CONN.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CT_MP.off, K_CT_MP.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CLEN.off, K_CLEN.len, 0)
-_ = Call 3($body_len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-# Body
-_ = Call 1(K_MP1.off, K_MP1.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_MP2.off, K_MP2.len, 0)
-$q1 = RegionLoad i64x1 8 10
-$qb = Cast u8x1 34
-RegionStore u8x1 6 $q1 $qb
-$q1n = Add $q1 1
-RegionStore i64x1 8 10 $q1n
-_ = Call 2(%foff, %flen, 0)
-$q2 = RegionLoad i64x1 8 10
-RegionStore u8x1 6 $q2 $qb
-$q2n = Add $q2 1
-RegionStore i64x1 8 10 $q2n
-_ = Call 1(K_MP3.off, K_MP3.len, 0)
-$q3 = RegionLoad i64x1 8 10
-RegionStore u8x1 6 $q3 $qb
-$q3n = Add $q3 1
-RegionStore i64x1 8 10 $q3n
-_ = Call 2(%noff, %nlen, 0)
-$q4 = RegionLoad i64x1 8 10
-RegionStore u8x1 6 $q4 $qb
-$q4n = Add $q4 1
-RegionStore i64x1 8 10 $q4n
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_MP4.off, K_MP4.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 2(%coff, %clen, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-_ = Call 1(K_MPEND.off, K_MPEND.len, 0)
-_ = Call 1(K_CRLF.off, K_CRLF.len, 0)
-$tx_end2 = RegionLoad i64x1 8 10
-$tx_len2 = Sub $tx_end2 25165824
-$rc2 = Call 4(%uoff, %ulen, $tx_len2, 0)
-End $rc2
-
-output $f6
-`;
-
-const STUB_ZCA_AUTH_RLS = `# Loopback test stub for M2 zca_auth.rls
-cap NET|FS_WRITE|CLOCK|FFI|DIVERGE
-default fg=1 pol=simd
-
-import region zcac.in 0
-import region zcac.out 1
-import region zcac.key 2
-import region zcac.meta 3
-import region zcactx.buf 4
-import region zcactx.idx 5
-import region zcah.req 6
-import region zcah.resp 7
-import region zcah.meta 8
-export region zcaa.buf 9
-export region zcaa.state 10
-
-export func zcaa::init 0
-export func zcaa::qr_start 1
-export func zcaa::qr_poll_step 2
-export func zcaa::qr_abort 3
-export func zcaa::login_cookie 4
-
-proof 1 rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=33554432 witness=u8:plain
-proof 3 rule=region_decl target=2 lo=0 hi=512 witness=u8:plain
-proof 4 rule=region_decl target=3 lo=0 hi=64 witness=i64:plain
-proof 5 rule=region_decl target=4 lo=0 hi=524288 witness=u8:plain
-proof 6 rule=region_decl target=5 lo=0 hi=2048 witness=i64:plain
-proof 7 rule=region_decl target=6 lo=0 hi=33554432 witness=u8:plain
-proof 8 rule=region_decl target=7 lo=0 hi=33554432 witness=u8:plain
-proof 9 rule=region_decl target=8 lo=0 hi=128 witness=i64:plain
-proof 10 rule=region_decl target=9 lo=0 hi=2097152 witness=u8:plain
-proof 11 rule=region_decl target=10 lo=0 hi=64 witness=i64:plain
-proof 12 rule=func_sig target=zcaa::init lo=0 hi=0 witness=i64
-proof 13 rule=func_sig target=zcaa::qr_start lo=1 hi=i64 witness=i64
-proof 14 rule=func_sig target=zcaa::qr_poll_step lo=2 hi=i64,i64 witness=i64
-proof 15 rule=func_sig target=zcaa::qr_abort lo=0 hi=0 witness=i64
-proof 16 rule=func_sig target=zcaa::login_cookie lo=1 hi=i64 witness=i64
-func_region_effect func=zcaa::init slots=9,10 pre=owned post=owned
-func_region_effect func=zcaa::qr_start slots=0..=10 pre=owned post=owned
-func_region_effect func=zcaa::qr_poll_step slots=0..=10 pre=owned post=owned
-func_region_effect func=zcaa::qr_abort slots=10 pre=owned post=owned
-func_region_effect func=zcaa::login_cookie slots=0..=10 pre=owned post=owned
-
-data seg 0 {
-  QR_START = hex "7b227374617465223a2247656e657261746564222c22636f6465223a2251525f4d4f434b5f31222c22696d616765426173653634223a226956424f5277304b227d"
-  QR_CONF = hex "7b22756964223a223130303031222c22646973706c61794e616d65223a224d6f636b2055736572227d"
-  LOGIN_OK = hex "7b22756964223a223130303031222c226c6f67676564496e223a747275657d"
+function encodeZaloFrame(version: number, cmd: number, subCmd: number, payload: unknown): Buffer {
+  const body = Buffer.from(JSON.stringify(payload), "utf8");
+  const hdr = Buffer.alloc(4);
+  hdr[0] = version & 0xff;
+  hdr[1] = cmd & 0xff;
+  hdr[2] = (cmd >> 8) & 0xff;
+  hdr[3] = subCmd & 0xff;
+  return Buffer.concat([hdr, body]);
 }
 
-$f0 = Func zcaa::init
-_ = RegionNew u8x1 9 65536
-_ = RegionNew i64x1 10 64
-End 0
+function decodeZaloFrame(buf: Buffer): { version: number; cmd: number; subCmd: number; json: any } {
+  const version = buf[0]!;
+  const cmd = buf[1]! | (buf[2]! << 8);
+  const subCmd = buf[3]!;
+  const json = JSON.parse(buf.subarray(4).toString("utf8"));
+  return { version, cmd, subCmd, json };
+}
 
-$f1 = Func zcaa::qr_start
-local %out_off = 0
-local %i = 1
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i QR_START.len
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $si = Add QR_START.off %i
-    $b = ConstDataLoad u8x1 0 $si
-    $di = Add %out_off %i
-    RegionStore u8x1 9 $di $b
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 10 0 2
-End QR_START.len
+function makeEncryptedWsPayload(
+  encType: 0 | 1 | 2 | 3,
+  keyBytes: Buffer,
+  innerObj: unknown,
+): { encrypt: number; data: string } {
+  const plainUtf8 = Buffer.from(JSON.stringify(innerObj), "utf8");
+  if (encType === 0) return { encrypt: 0, data: plainUtf8.toString("utf8") };
+  if (encType === 1) return { encrypt: 1, data: deflateSync(plainUtf8).toString("base64") };
+  const payload = encType === 2 ? deflateSync(plainUtf8) : plainUtf8;
+  const iv = randomBytes(16);
+  const aad = randomBytes(16);
+  const cipher = createCipheriv("aes-256-gcm", keyBytes, iv);
+  cipher.setAAD(aad);
+  const ct = Buffer.concat([cipher.update(payload), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  const raw = Buffer.concat([iv, aad, ct, tag]).toString("base64");
+  return { encrypt: encType, data: encodeURIComponent(raw) };
+}
 
-$f2 = Func zcaa::qr_poll_step
-local %tm = 0
-local %out_off = 1
-local %i = 2
-%i = 0
-Block
-  Loop
-    $lt2 = CmpLt %i QR_CONF.len
-    $dn2 = MaskNot $lt2
-    BrIf $dn2 1
-    $si2 = Add QR_CONF.off %i
-    $b2 = ConstDataLoad u8x1 0 $si2
-    $di2 = Add %out_off %i
-    RegionStore u8x1 9 $di2 $b2
-    %i = Add %i 1
-    Br 0
-  End
-End
-RegionStore i64x1 10 0 4
-RegionStore i64x1 10 2 %out_off
-RegionStore i64x1 10 3 QR_CONF.len
-End 4
-
-$f3 = Func zcaa::qr_abort
-RegionStore i64x1 10 0 7
-End 0
-
-$f4 = Func zcaa::login_cookie
-local %out_off = 0
-local %i = 1
-%i = 0
-Block
-  Loop
-    $lt4 = CmpLt %i LOGIN_OK.len
-    $dn4 = MaskNot $lt4
-    BrIf $dn4 1
-    $si4 = Add LOGIN_OK.off %i
-    $b4 = ConstDataLoad u8x1 0 $si4
-    $di4 = Add %out_off %i
-    RegionStore u8x1 9 $di4 $b4
-    %i = Add %i 1
-    Br 0
-  End
-End
-End LOGIN_OK.len
-
-output $f4
-`;
-
-const STUB_ZCA_WS_RLS = `# Loopback non-blocking TCP event stream stub for M2 zca_ws.rls
-cap NET|CLOCK|FFI|DIVERGE
-default fg=1 pol=simd
-
-import region zcac.in 0
-import region zcac.out 1
-import region zcac.key 2
-import region zcac.meta 3
-import region zcactx.buf 4
-import region zcactx.idx 5
-export region zcaws.ev 6
-export region zcaws.state 7
-
-export func zcaws::init 0
-export func zcaws::connect 1
-export func zcaws::get_fd 2
-export func zcaws::poll_step 3
-export func zcaws::request_old_messages 4
-export func zcaws::request_old_reactions 5
-export func zcaws::disconnect 6
-
-proof 1 rule=region_decl target=0 lo=0 hi=16777216 witness=u8:plain
-proof 2 rule=region_decl target=1 lo=0 hi=33554432 witness=u8:plain
-proof 3 rule=region_decl target=2 lo=0 hi=512 witness=u8:plain
-proof 4 rule=region_decl target=3 lo=0 hi=64 witness=i64:plain
-proof 5 rule=region_decl target=4 lo=0 hi=524288 witness=u8:plain
-proof 6 rule=region_decl target=5 lo=0 hi=2048 witness=i64:plain
-proof 7 rule=region_decl target=6 lo=0 hi=16777216 witness=u8:plain
-proof 8 rule=region_decl target=7 lo=0 hi=128 witness=i64:plain
-proof 9 rule=func_sig target=zcaws::init lo=0 hi=0 witness=i64
-proof 10 rule=func_sig target=zcaws::connect lo=0 hi=0 witness=i64
-proof 11 rule=func_sig target=zcaws::get_fd lo=0 hi=0 witness=i64
-proof 12 rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
-proof 13 rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
-proof 14 rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
-proof 15 rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
-func_region_effect func=zcaws::init slots=6,7 pre=owned post=owned
-func_region_effect func=zcaws::connect slots=0..=7 pre=owned post=owned
-func_region_effect func=zcaws::get_fd slots=7 pre=owned post=owned
-func_region_effect func=zcaws::poll_step slots=0..=7 pre=owned post=owned
-func_region_effect func=zcaws::request_old_messages slots=0..=7 pre=owned post=owned
-func_region_effect func=zcaws::request_old_reactions slots=0..=7 pre=owned post=owned
-func_region_effect func=zcaws::disconnect slots=6,7 pre=owned post=owned
-
-# Reads WS mock port from zcactx field 7 (buf[28672..], len in idx[107]) as decimal port string.
-# zcaws.ev[65536..] holds incoming TCP line accumulation buffer; zcaws.state[10] = rx_len.
-
-$f0 = Func zcaws::init
-_ = RegionNew u8x1 6 131072
-_ = RegionNew i64x1 7 128
-RegionStore i64x1 7 0 0
-RegionStore i64x1 7 1 -1
-RegionStore i64x1 7 3 20000
-End 0
-
-$f1 = Func zcaws::connect
-local %port = 0
-local %i = 1
-local %fd = 2
-$plen = RegionLoad i64x1 5 107
-$bad = CmpLt $plen 1
-If $bad
-  Return -6
-End
-%port = 0
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i $plen
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $o = Add 28672 %i
-    $bu = RegionLoad u8x1 4 $o
-    $bi = Cast $bu
-    $d = Sub $bi 48
-    $p10 = Mul %port 10
-    %port = Add $p10 $d
-    %i = Add %i 1
-    Br 0
-  End
-End
-$sa = ConstI64 130000
-$b2 = Cast u8x1 2
-$b0 = Cast u8x1 0
-$phi = ShrU %port 8
-$phib = Cast u8x1 $phi
-$plob = Cast u8x1 %port
-$b127 = Cast u8x1 127
-$b1 = Cast u8x1 1
-RegionStore u8x1 6 130000 $b2
-RegionStore u8x1 6 130001 $b0
-RegionStore u8x1 6 130002 $phib
-RegionStore u8x1 6 130003 $plob
-RegionStore u8x1 6 130004 $b127
-RegionStore u8x1 6 130005 $b0
-RegionStore u8x1 6 130006 $b0
-RegionStore u8x1 6 130007 $b1
-RegionStore u8x1 6 130008 $b0
-RegionStore u8x1 6 130009 $b0
-RegionStore u8x1 6 130010 $b0
-RegionStore u8x1 6 130011 $b0
-RegionStore u8x1 6 130012 $b0
-RegionStore u8x1 6 130013 $b0
-RegionStore u8x1 6 130014 $b0
-RegionStore u8x1 6 130015 $b0
-$af = ConstI64 2
-$st = ConstI64 1
-$fl = ConstI64 2048
-$fd_r = SysSocket i64x1 a=$af b=$st c=$fl
-%fd = $fd_r
-$fb = CmpLt %fd 0
-If $fb
-  Return -6
-End
-$len16 = ConstI64 16
-$fdv = Add %fd 0
-$cr = SysConnect i64x1 a=$fdv b=6 c=$sa d=$len16
-# Non-blocking connect returns 0 or -115 (EINPROGRESS)
-$ok0 = CmpEq $cr 0
-$okip = CmpEq $cr -115
-$cok = MaskOr $ok0 $okip
-$cbad = MaskNot $cok
-If $cbad
-  _ = SysClose %fd
-  Return -6
-End
-RegionStore i64x1 7 0 1
-RegionStore i64x1 7 1 %fd
-RegionStore i64x1 7 10 0
-End %fd
-
-$f2 = Func zcaws::get_fd
-$fd = RegionLoad i64x1 7 1
-End $fd
-
-$f3 = Func zcaws::poll_step
-local %tmo = 0
-local %out_off = 1
-local %fd = 2
-local %rlen = 3
-local %i = 4
-local %j = 5
-local %nl = 6
-%fd = RegionLoad i64x1 7 1
-$no = CmpLt %fd 0
-If $no
-  Return 0
-End
-%rlen = RegionLoad i64x1 7 10
-$dst = Add 65536 %rlen
-$rem = Sub 60000 %rlen
-$gt0 = CmpGt $rem 0
-If $gt0
-  $fdv3 = Add %fd 0
-  $nr = SysRead i64x1 a=$fdv3 b=6 c=$dst d=$rem
-  $is_eof = CmpEq $nr 0
-  If $is_eof
-    _ = SysClose %fd
-    RegionStore i64x1 7 0 0
-    RegionStore i64x1 7 1 -1
-    RegionStore i64x1 7 4 1006
-    Return -14
-  End
-  $got = CmpGt $nr 0
-  If $got
-    %rlen = Add %rlen $nr
-    RegionStore i64x1 7 10 %rlen
-  End
-End
-# Look for newline in 65536..65536+rlen
-%nl = -1
-%i = 0
-Block
-  Loop
-    $lt = CmpLt %i %rlen
-    $dn = MaskNot $lt
-    BrIf $dn 1
-    $p = Add 65536 %i
-    $b = RegionLoad u8x1 6 $p
-    $bi = Cast $b
-    $isnl = CmpEq $bi 10
-    If $isnl
-      %nl = %i
-      Br 2
-    End
-    %i = Add %i 1
-    Br 0
-  End
-End
-$no_nl = CmpLt %nl 0
-If $no_nl
-  Return 0
-End
-# Copy 0..nl to zcaws.ev[out_off..+nl]
-%i = 0
-Block
-  Loop
-    $ltc = CmpLt %i %nl
-    $dnc = MaskNot $ltc
-    BrIf $dnc 1
-    $s = Add 65536 %i
-    $bc = RegionLoad u8x1 6 $s
-    $d = Add %out_off %i
-    RegionStore u8x1 6 $d $bc
-    %i = Add %i 1
-    Br 0
-  End
-End
-# Compact remaining bytes
-$start_rem = Add %nl 1
-$new_len = Sub %rlen $start_rem
-%j = 0
-Block
-  Loop
-    $ltm = CmpLt %j $new_len
-    $dnm = MaskNot $ltm
-    BrIf $dnm 1
-    $s2 = Add 65536 $start_rem
-    $s3 = Add $s2 %j
-    $b2 = RegionLoad u8x1 6 $s3
-    $d2 = Add 65536 %j
-    RegionStore u8x1 6 $d2 $b2
-    %j = Add %j 1
-    Br 0
-  End
-End
-RegionStore i64x1 7 10 $new_len
-End %nl
-
-$f4 = Func zcaws::request_old_messages
-local %tt = 0
-local %sp = 1
-RegionStore i64x1 7 6 510
-RegionStore i64x1 7 7 %tt
-End 0
-
-$f5 = Func zcaws::request_old_reactions
-local %tt = 0
-local %sp = 1
-RegionStore i64x1 7 6 610
-RegionStore i64x1 7 7 %tt
-End 0
-
-$f6 = Func zcaws::disconnect
-local %code = 0
-$fd6 = RegionLoad i64x1 7 1
-$ok6 = CmpGt $fd6 -1
-If $ok6
-  _ = SysClose $fd6
-End
-RegionStore i64x1 7 0 0
-RegionStore i64x1 7 1 -1
-RegionStore i64x1 7 4 %code
-End 0
-
-output $f6
-`;
+function makeFullServiceMap(httpBase: string, wsUrl: string): Record<string, string[]> {
+  return {
+    chat: [httpBase],
+    group: [httpBase],
+    group_board: [httpBase],
+    group_poll: [httpBase],
+    friend: [httpBase],
+    friend_board: [httpBase],
+    file: [httpBase],
+    sticker: [httpBase],
+    profile: [httpBase],
+    catalog: [httpBase],
+    reminder: [httpBase],
+    auto_reply: [httpBase],
+    quick_message: [httpBase],
+    label: [httpBase],
+    zimsg: [httpBase],
+    login_wpa: [httpBase],
+    zpw_ws: [wsUrl],
+  };
+}
 
 // ---------------------------------------------------------------------------
-// Test harness state
+// Test harness state (100% REAL linked M1 + M2 + M3 zca-worker ELF64, 0 stubs)
 // ---------------------------------------------------------------------------
 
 interface RecordedReq {
   origMethod: string;
-  flags: number;
   pathname: string;
   search: string;
+  zpwVer: string | null;
+  zpwType: string | null;
   params: Record<string, any> | null;
   multipart?: {
     fieldName: string;
@@ -1496,15 +119,15 @@ let tempDir = "";
 let workerBin = "";
 let mockServer: ReturnType<typeof Bun.serve> | null = null;
 let mockBaseUrl = "";
+let mockWsServer: ReturnType<typeof Bun.serve> | null = null;
+let mockWsUrl = "";
+let wsCipherKeyBytes: Buffer = randomBytes(32);
+let wsReceivedFrames: Array<{ version: number; cmd: number; subCmd: number; json: any }> = [];
 let recorded: RecordedReq[] = [];
 let nextErrorCode = 0;
-
-let wsServer: ReturnType<typeof Bun.listen> | null = null;
-let wsPort = 0;
-let wsClientSocket: any = null;
+let activeSessionKey: Buffer = SESSION_KEY_BYTES;
 
 function createMinimalPng(width: number, height: number): Uint8Array {
-  // Valid 33-byte PNG signature + IHDR chunk header for dimension sniffing
   const buf = new Uint8Array(33);
   buf.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a], 0);
   buf.set([0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52], 8);
@@ -1525,7 +148,6 @@ class StdioWorkerClient {
   private pending: Array<(line: string) => void> = [];
   private lines: string[] = [];
   private events: any[] = [];
-  private closed = false;
 
   constructor(binPath: string, args: string[] = ["--stdio"]) {
     this.proc = Bun.spawn([binPath, ...args], {
@@ -1540,28 +162,24 @@ class StdioWorkerClient {
     const reader = (this.proc.stdout as ReadableStream<Uint8Array>).getReader();
     const decoder = new TextDecoder();
     let carry = "";
-    try {
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        carry += decoder.decode(value, { stream: true });
-        let nl: number;
-        while ((nl = carry.indexOf("\n")) !== -1) {
-          const line = carry.slice(0, nl).trim();
-          carry = carry.slice(nl + 1);
-          if (!line) continue;
-          const parsed = JSON.parse(line);
-          if (parsed && typeof parsed === "object" && "event" in parsed) {
-            this.events.push(parsed);
-            continue;
-          }
-          const waiter = this.pending.shift();
-          if (waiter) waiter(line);
-          else this.lines.push(line);
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      carry += decoder.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = carry.indexOf("\n")) !== -1) {
+        const line = carry.slice(0, nl).trim();
+        carry = carry.slice(nl + 1);
+        if (!line) continue;
+        const parsed = JSON.parse(line);
+        if (parsed && typeof parsed === "object" && "event" in parsed) {
+          this.events.push(parsed);
+          continue;
         }
+        const waiter = this.pending.shift();
+        if (waiter) waiter(line);
+        else this.lines.push(line);
       }
-    } finally {
-      this.closed = true;
     }
   }
 
@@ -1581,7 +199,7 @@ class StdioWorkerClient {
     return JSON.parse(line);
   }
 
-  async waitForEvent(predicate: (ev: any) => boolean, timeoutMs = 3000): Promise<any> {
+  async waitForEvent(predicate: (ev: any) => boolean, timeoutMs = 4000): Promise<any> {
     const start = Date.now();
     while (Date.now() - start < timeoutMs) {
       const idx = this.events.findIndex(predicate);
@@ -1600,23 +218,14 @@ class StdioWorkerClient {
 }
 
 beforeAll(async () => {
-  tempDir = mkdtempSync(join(tmpdir(), "zca-rl-m3-test-"));
-  const stubsDir = join(tempDir, "stubs");
+  tempDir = mkdtempSync(join(tmpdir(), "zca-rl-m3-real-"));
   const outDir = join(tempDir, "out");
-  await Bun.$`mkdir -p ${stubsDir} ${outDir}`;
+  await Bun.$`mkdir -p ${outDir}`;
 
-  writeFileSync(join(stubsDir, "zca_crypto.rls"), STUB_ZCA_CRYPTO_RLS);
-  writeFileSync(join(stubsDir, "zca_context.rls"), STUB_ZCA_CONTEXT_RLS);
-  writeFileSync(join(stubsDir, "zca_http.rls"), STUB_ZCA_HTTP_RLS);
-  writeFileSync(join(stubsDir, "zca_auth.rls"), STUB_ZCA_AUTH_RLS);
-  writeFileSync(join(stubsDir, "zca_ws.rls"), STUB_ZCA_WS_RLS);
-
-  // Build real native zca-worker binary using scripts/build.sh!
+  // Build 100% REAL native zca-worker ELF64 using scripts/build.sh (0 stubs!)
   const buildProc = Bun.spawn(["bash", join(REPO_ROOT, "scripts/build.sh")], {
     env: {
       ...process.env,
-      ZCA_RL_M1_DIR: stubsDir,
-      ZCA_RL_M2_DIR: stubsDir,
       ZCA_RL_OUT: outDir,
     },
     stdout: "pipe",
@@ -1630,46 +239,163 @@ beforeAll(async () => {
   }
   workerBin = join(outDir, "zca-worker");
 
-  // Start loopback mock Zalo HTTP server
+  // Real RFC 6455 WebSocket server speaking Zalo binary frames + AES-256-GCM encryption
+  wsCipherKeyBytes = randomBytes(32);
+  mockWsServer = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch(req, srv) {
+      if (srv.upgrade(req)) return undefined as any;
+      return new Response("upgrade required", { status: 426 });
+    },
+    websocket: {
+      open(ws) {
+        ws.send(encodeZaloFrame(1, 1, 1, { key: wsCipherKeyBytes.toString("base64") }));
+        ws.send(
+          encodeZaloFrame(
+            1,
+            501,
+            0,
+            makeEncryptedWsPayload(2, wsCipherKeyBytes, {
+              data: { msgs: [{ msgId: "m_live_1", content: "hello live aes-gcm-zlib ws" }] },
+            }),
+          ),
+        );
+        ws.send(
+          encodeZaloFrame(
+            1,
+            521,
+            0,
+            makeEncryptedWsPayload(3, wsCipherKeyBytes, {
+              data: { groupMsgs: [{ msgId: "gm_live_1", content: "hello live group aes-gcm" }] },
+            }),
+          ),
+        );
+      },
+      message(ws, msg) {
+        if (msg instanceof Uint8Array || Buffer.isBuffer(msg)) {
+          const f = decodeZaloFrame(Buffer.from(msg));
+          wsReceivedFrames.push(f);
+          if (f.cmd === 510 && f.subCmd === 1) {
+            ws.send(
+              encodeZaloFrame(
+                1,
+                510,
+                1,
+                makeEncryptedWsPayload(2, wsCipherKeyBytes, {
+                  data: { msgs: [{ msgId: "old_msg_1", content: "synced" }] },
+                }),
+              ),
+            );
+          }
+        }
+      },
+    },
+  });
+  mockWsUrl = `ws://127.0.0.1:${mockWsServer.port}/ws`;
+
+  // Real encrypted loopback mock Zalo HTTP server (QR auth + ParamsEncryptor + AES-256-CBC APIs + Multipart)
   mockServer = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
-      const origMethod = req.headers.get("x-zca-method") || req.method;
-      const flags = Number(req.headers.get("x-zca-flags") || "0");
       const ct = req.headers.get("content-type") || "";
 
-      if (nextErrorCode !== 0) {
-        const ec = nextErrorCode;
-        nextErrorCode = 0;
-        return new Response(JSON.stringify({ error_code: ec, error_message: "mock error" }), {
-          status: 200,
-          headers: {
-            "content-type": "application/json",
-            "x-zalo-error-code": String(ec),
+      // QR Auth & Login endpoints
+      if (url.pathname === "/account") {
+        return new Response(
+          `<html><script src="https://stc-zlogin.zdn.vn/main-2.4.9.js"></script><script>zpw_ver=645</script></html>`,
+          {
+            headers: {
+              "content-type": "text/html",
+              "set-cookie": "zlogin_sid=boot_e2e_1; Path=/; HttpOnly",
+            },
           },
+        );
+      }
+      if (url.pathname === "/account/logininfo" || url.pathname === "/account/verify-client") {
+        return Response.json({ error_code: 0, data: {} });
+      }
+      if (url.pathname === "/account/authen/qr/generate") {
+        return Response.json({
+          error_code: 0,
+          data: { code: "QR_E2E_CODE_1", image: "data:image/png;base64,iVBORw0KGgo=", token: "tok_e2e" },
+        });
+      }
+      if (url.pathname === "/account/authen/qr/waiting-scan") {
+        return Response.json({
+          error_code: 0,
+          data: { avatar: "https://cdn.example.invalid/e2e.png", display_name: "E2E Tester" },
+        });
+      }
+      if (url.pathname === "/account/authen/qr/waiting-confirm") {
+        return Response.json({ error_code: 0, data: null });
+      }
+      if (url.pathname === "/account/checksession") {
+        return new Response("", {
+          status: 200,
+          headers: { "set-cookie": "zpw_sek=e2e_sess_cookie_val; Path=/" },
+        });
+      }
+      if (url.pathname === "/api/login/getLoginInfo") {
+        const zcid = url.searchParams.get("zcid") ?? "";
+        const zcidExt = url.searchParams.get("zcid_ext") ?? "";
+        const encKey = deriveParamsEncryptKey(zcid, zcidExt);
+        const loginPayload = {
+          uid: "10001",
+          zpw_enk: activeSessionKey.toString("base64"),
+          zpw_service_map_v3: makeFullServiceMap(mockBaseUrl, mockWsUrl),
+          zpw_ws: [mockWsUrl],
+        };
+        return Response.json({
+          error_code: 0,
+          data: aesCbcEncryptB64(encKey, JSON.stringify(loginPayload)),
+        });
+      }
+      if (url.pathname === "/api/login/getServerInfo") {
+        return Response.json({
+          error_code: 0,
+          data: { settings: { features: { socket: { ping_interval: 20000 } } } },
         });
       }
 
+      // Simulated Zalo API error_code != 0
+      if (nextErrorCode !== 0) {
+        const ec = nextErrorCode;
+        nextErrorCode = 0;
+        return Response.json({ error_code: ec, error_message: "mock error", data: "" });
+      }
+
+      const wrapEnc = (obj: unknown) =>
+        Response.json({
+          error_code: 0,
+          error_message: "Successful.",
+          data: aesCbcEncryptB64(activeSessionKey, JSON.stringify(obj)),
+        });
+
+      // Multipart chunk upload
       if (ct.includes("multipart/form-data")) {
         const rawBytes = new Uint8Array(await req.arrayBuffer());
         const rawStr = new TextDecoder("latin1").decode(rawBytes);
         const nameMatch = rawStr.match(/name="([^"]+)"/);
         const fnMatch = rawStr.match(/filename="([^"]+)"/);
+        const bMatch = ct.match(/boundary=([^\s;]+)/);
+        const boundary = bMatch ? bMatch[1]! : "";
         const sep = "\r\n\r\n";
         const bodyStart = rawStr.indexOf(sep) + sep.length;
-        const endMarker = "\r\n--ZcaRlStubBoundary--";
+        const endMarker = `\r\n--${boundary}--`;
         const bodyEnd = rawStr.indexOf(endMarker, bodyStart);
         const chunkSlice = rawBytes.slice(bodyStart, bodyEnd);
         const md5 = createHash("md5").update(chunkSlice).digest("hex");
-        const encodedParams = url.searchParams.get("params");
-        const parsedParams = encodedParams ? JSON.parse(encodedParams) : null;
+        const encParams = url.searchParams.get("params");
+        const parsedParams = encParams ? JSON.parse(aesCbcDecryptUtf8(activeSessionKey, encParams)) : null;
         recorded.push({
           origMethod: "POST",
-          flags,
           pathname: url.pathname,
           search: url.search,
+          zpwVer: url.searchParams.get("zpw_ver"),
+          zpwType: url.searchParams.get("zpw_type"),
           params: parsedParams,
           multipart: {
             fieldName: nameMatch?.[1] ?? "",
@@ -1679,7 +405,7 @@ beforeAll(async () => {
           },
         });
         if (url.pathname.includes("photo_original/upload")) {
-          return Response.json({
+          return wrapEnc({
             finished: 1,
             chunkId: parsedParams?.chunkId ?? 1,
             photoId: "99887766",
@@ -1688,7 +414,7 @@ beforeAll(async () => {
             thumbUrl: "https://mock.zalo.local/img/thumb.png",
           });
         }
-        return Response.json({
+        return wrapEnc({
           finished: 1,
           chunkId: parsedParams?.chunkId ?? 1,
           fileId: "file_554433",
@@ -1696,59 +422,52 @@ beforeAll(async () => {
         });
       }
 
-      const bodyText = await req.text();
-      const params = bodyText ? JSON.parse(bodyText) : null;
+      // Standard encrypted GET/POST Zalo API
+      let encParam: string | null = null;
+      if (req.method === "GET") {
+        encParam = url.searchParams.get("params");
+      } else {
+        const bodyText = await req.text();
+        encParam = new URLSearchParams(bodyText).get("params");
+      }
+      const params = encParam ? JSON.parse(aesCbcDecryptUtf8(activeSessionKey, encParam)) : null;
+
       recorded.push({
-        origMethod,
-        flags,
+        origMethod: req.method,
         pathname: url.pathname,
         search: url.search,
+        zpwVer: url.searchParams.get("zpw_ver"),
+        zpwType: url.searchParams.get("zpw_type"),
         params,
       });
 
+      if (url.pathname === "/keepalive") {
+        return Response.json({ error_code: 0, data: { config_vesion: 42 } });
+      }
       if (url.pathname === "/api/message/sticker/sticker_detail") {
-        return Response.json({ id: params?.sid, cateId: 10, type: 1 });
+        return wrapEnc({ id: params?.sid, cateId: 10, type: 1 });
       }
       if (url.pathname === "/api/friend/profile/get") {
-        return Response.json({ uid: "84901234567_uid", displayName: "Nguyen Van A", phone: params?.phone });
+        return wrapEnc({ uid: "84901234567_uid", displayName: "Nguyen Van A", phone: params?.phone });
       }
       if (url.pathname === "/api/friend/sendreq") {
-        return Response.json({ sent: true, toid: params?.toid });
+        return wrapEnc({ sent: true, toid: params?.toid });
       }
-      if (url.pathname === "/keepalive") {
-        return Response.json({ config_vesion: 42 });
-      }
-      return Response.json({ ok: true, endpoint: url.pathname, echo: params });
+      return wrapEnc({ ok: true, endpoint: url.pathname, echo: params });
     },
   });
   mockBaseUrl = `http://127.0.0.1:${mockServer.port}`;
-
-  // Start loopback mock WS push server
-  wsServer = Bun.listen({
-    hostname: "127.0.0.1",
-    port: 0,
-    socket: {
-      open(socket) {
-        wsClientSocket = socket;
-      },
-      data() {},
-      close() {
-        wsClientSocket = null;
-      },
-    },
-  });
-  wsPort = wsServer.port;
 });
 
 afterAll(() => {
   mockServer?.stop(true);
-  wsServer?.stop(true);
+  mockWsServer?.stop(true);
   if (tempDir) {
     rmSync(tempDir, { recursive: true, force: true });
   }
 });
 
-describe("zca-rl M3 CLI modes (--version, --json)", () => {
+describe("zca-rl M3 CLI modes (--version, --json) on real linked ELF64", () => {
   test("--version prints zca-rl 0.1.0 and exits 0", async () => {
     const proc = Bun.spawn([workerBin, "--version"], { stdout: "pipe", stderr: "pipe" });
     const code = await proc.exited;
@@ -1758,14 +477,13 @@ describe("zca-rl M3 CLI modes (--version, --json)", () => {
   });
 
   test("--json executes single op and returns structured JSON", async () => {
-    const proc = Bun.spawn([workerBin, "--json", "auth.qrStart", "{}"], { stdout: "pipe", stderr: "pipe" });
+    const proc = Bun.spawn([workerBin, "--json", "auth.qrAbort", "{}"], { stdout: "pipe", stderr: "pipe" });
     const code = await proc.exited;
     const out = await new Response(proc.stdout).text();
     expect(code).toBe(0);
     const parsed = JSON.parse(out.trim());
     expect(parsed.ok).toBe(true);
-    expect(parsed.data.state).toBe("Generated");
-    expect(parsed.data.code).toBe("QR_MOCK_1");
+    expect(parsed.data.aborted).toBe(true);
   });
 
   test("--json returns exit 1 and error envelope for invalid op", async () => {
@@ -1779,23 +497,27 @@ describe("zca-rl M3 CLI modes (--version, --json)", () => {
   });
 });
 
-describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface", () => {
+describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming & full Zalo API surface", () => {
   let client: StdioWorkerClient;
 
   beforeAll(async () => {
     recorded = [];
+    wsReceivedFrames = [];
+    activeSessionKey = SESSION_KEY_BYTES;
     client = new StdioWorkerClient(workerBin, ["--stdio"]);
     const cfgRes = await client.rpc(1, "ctx.configure", {
       imei: "test-imei-0001",
       userAgent: "Mozilla/5.0 Test",
       language: "vi",
       uid: "10001",
-      secretKey: "c2VjcmV0X2tleV8zMl9ieXRlc190ZXN0X21vY2s=",
+      secretKey: SESSION_KEY_B64,
       baseUrl: mockBaseUrl,
-      wsCipherKey: String(wsPort),
       tlsInsecureLoopback: true,
-      cookies: [{ name: "zpw_sek", value: "demo_val", domain: ".zalo.me", path: "/" }],
-      serviceMap: { chat: [mockBaseUrl] },
+      cookies: [
+        { name: "zpw_sek", value: "demo_val", domain: "127.0.0.1", path: "/" },
+        { name: "zpw_sek", value: "demo_val", domain: ".zalo.me", path: "/" },
+      ],
+      serviceMap: makeFullServiceMap(mockBaseUrl, mockWsUrl),
     });
     expect(cfgRes).toEqual({ id: 1, ok: true, data: { configured: true } });
   });
@@ -1807,50 +529,69 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     }
   });
 
-  test("session, auth, cookies, and live WS event multiplexing over poll()", async () => {
+  test("session, real QR/cookie auth, cookies, and live encrypted WS event multiplexing over poll()", async () => {
     const ckRes = await client.rpc(2, "ctx.getCookies");
     expect(ckRes.ok).toBe(true);
     expect(Array.isArray(ckRes.data)).toBe(true);
-    expect(ckRes.data[0].name).toBe("zpw_sek");
+    expect(ckRes.data.some((c: any) => c.name === "zpw_sek")).toBe(true);
 
     const qrStart = await client.rpc(3, "auth.qrStart");
     expect(qrStart.ok).toBe(true);
     expect(qrStart.data.state).toBe("Generated");
+    expect(qrStart.data.code).toBe("QR_E2E_CODE_1");
 
-    const qrPoll = await client.rpc(4, "auth.qrPoll", { timeoutMs: 250 });
-    expect(qrPoll.ok).toBe(true);
-    expect(qrPoll.data.state).toBe(4);
-    expect(qrPoll.data.info.uid).toBe("10001");
+    const qrScan = await client.rpc(4, "auth.qrPoll", { timeoutMs: 500 });
+    expect(qrScan.ok).toBe(true);
+    expect(qrScan.data.state).toBe(3); // Scanned
+    expect(qrScan.data.info.display_name).toBe("E2E Tester");
 
-    const qrAbort = await client.rpc(5, "auth.qrAbort");
+    const qrConfirm = await client.rpc(5, "auth.qrPoll", { timeoutMs: 500 });
+    expect(qrConfirm.ok).toBe(true);
+    expect(qrConfirm.data.state).toBe(4); // Confirmed
+    expect(qrConfirm.data.info.uid).toBe("10001");
+    expect(qrConfirm.data.info.logged_in).toBe(true);
+
+    const qrAbort = await client.rpc(6, "auth.qrAbort");
     expect(qrAbort.ok).toBe(true);
     expect(qrAbort.data.aborted).toBe(true);
 
-    const loginCk = await client.rpc(6, "auth.loginCookie");
+    const loginCk = await client.rpc(7, "auth.loginCookie");
     expect(loginCk.ok).toBe(true);
-    expect(loginCk.data.loggedIn).toBe(true);
+    expect(loginCk.data.state).toBe("LoggedIn");
+    expect(loginCk.data.logged_in).toBe(true);
+    expect(loginCk.data.uid).toBe("10001");
 
-    // Connect mock WS socket and verify real-time push event arrives while RPCs work!
-    const wsConn = await client.rpc(7, "ws.connect");
+    // Connect real RFC 6455 WS socket and verify real AES-256-GCM decrypted push events!
+    const wsConn = await client.rpc(8, "ws.connect");
     expect(wsConn.ok).toBe(true);
     expect(wsConn.data.connected).toBe(true);
 
-    // Wait briefly for server socket open
-    for (let i = 0; i < 40 && !wsClientSocket; i++) await Bun.sleep(10);
-    expect(wsClientSocket).not.toBeNull();
+    const keyEv = await client.waitForEvent((ev) => ev.event === "zalo.ws" && ev.data?.type === "cipher_key");
+    expect(keyEv.data.ready).toBe(true);
 
-    // Push a live event from server over TCP socket
-    wsClientSocket.write(JSON.stringify({ type: "message", msgId: "m_live_1", content: "hello live ws" }) + "\n");
-    const liveEv = await client.waitForEvent((ev) => ev.event === "zalo.ws" && ev.data?.msgId === "m_live_1");
-    expect(liveEv.data.type).toBe("message");
-    expect(liveEv.data.content).toBe("hello live ws");
+    const liveMsg = await client.waitForEvent(
+      (ev) => ev.event === "zalo.ws" && ev.data?.type === "message" && ev.data?.data?.msgs?.[0]?.msgId === "m_live_1",
+    );
+    expect(liveMsg.data.data.msgs[0].content).toBe("hello live aes-gcm-zlib ws");
 
-    const oldMsg = await client.rpc(8, "ws.requestOldMessages", { threadType: 1, reqId: "req_1" });
+    const liveGrp = await client.waitForEvent(
+      (ev) => ev.event === "zalo.ws" && ev.data?.type === "group_message" && ev.data?.data?.groupMsgs?.[0]?.msgId === "gm_live_1",
+    );
+    expect(liveGrp.data.data.groupMsgs[0].content).toBe("hello live group aes-gcm");
+
+    const oldMsg = await client.rpc(9, "ws.requestOldMessages", { threadType: 0, reqId: "req_1" });
     expect(oldMsg.ok).toBe(true);
-    const oldReact = await client.rpc(9, "ws.requestOldReactions", { threadType: 0, reqId: "req_2" });
-    expect(oldReact.ok).toBe(true);
+    const syncedEv = await client.waitForEvent(
+      (ev) => ev.event === "zalo.ws" && ev.data?.type === "old_messages",
+    );
+    expect(syncedEv.data.data.msgs[0].msgId).toBe("old_msg_1");
 
-    const wsDisc = await client.rpc(10, "ws.disconnect", { code: 1000 });
+    const oldReact = await client.rpc(10, "ws.requestOldReactions", { threadType: 0, reqId: "req_2" });
+    expect(oldReact.ok).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 510 && f.json.req_id === "req_1")).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 610 && f.json.req_id === "req_2")).toBe(true);
+
+    const wsDisc = await client.rpc(11, "ws.disconnect", { code: 1000 });
     expect(wsDisc.ok).toBe(true);
   });
 
@@ -1868,7 +609,9 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     expect(r1.ok).toBe(true);
     expect(lastReq().origMethod).toBe("POST");
     expect(lastReq().pathname).toBe("/api/message/sms");
-    expect(lastReq().search).toBe("?nretry=0");
+    expect(lastReq().search).toContain("nretry=0");
+    expect(lastReq().zpwVer).toBe("645");
+    expect(lastReq().zpwType).toBe("30");
     expect(lastReq().params?.toid).toBe("20002");
     expect(lastReq().params?.message).toBe("Xin chao Zalo!");
     expect(lastReq().params?.ttl).toBe(60000);
@@ -1941,7 +684,7 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     expect(lastReq().params?.fileId).toBe("file_554433");
   });
 
-  test("Media: upload_attachment reads local PNG & multi-chunk binary file with real MD5 & PNG dimensions", async () => {
+  test("Media: upload_attachment reads local PNG & 3-chunk binary file with real AES-256-CBC, zpw_ver/zpw_type, MD5 & PNG dimensions", async () => {
     const pngPath = join(tempDir, "sample.png");
     const pngBytes = createMinimalPng(640, 480);
     writeFileSync(pngPath, pngBytes);
@@ -1960,11 +703,13 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     expect(upImg.data.height).toBe(480);
     expect(upImg.data.totalSize).toBe(pngBytes.length);
     expect(lastReq().pathname).toBe("/api/message/photo_original/upload");
+    expect(lastReq().zpwVer).toBe("645");
+    expect(lastReq().zpwType).toBe("30");
     expect(lastReq().multipart?.fieldName).toBe("chunkContent");
     expect(lastReq().multipart?.fileName).toBe("sample.png");
     expect(lastReq().multipart?.md5).toBe(expectedPngMd5);
 
-    // Multi-chunk binary file upload (chunkSize = 100, 250-byte file -> 3 chunks!)
+    // Multi-chunk binary file upload (chunkSize = 100, 250-byte file -> 3 chunks with real AES key reload & zeroize!)
     const binPath = join(tempDir, "contract.pdf");
     const binBytes = new Uint8Array(250);
     for (let i = 0; i < binBytes.length; i++) binBytes[i] = (i * 37) & 0xff;
@@ -1986,6 +731,10 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     expect(upFile.data.totalChunks).toBe(3);
     expect(recorded.length - beforeCount).toBe(3);
     expect(recorded[beforeCount]!.pathname).toBe("/api/group/asyncfile/upload");
+    expect(recorded[beforeCount]!.zpwVer).toBe("645");
+    expect(recorded[beforeCount]!.params?.chunkId).toBe(1);
+    expect(recorded[beforeCount + 1]!.params?.chunkId).toBe(2);
+    expect(recorded[beforeCount + 2]!.params?.chunkId).toBe(3);
     expect(recorded[beforeCount]!.multipart?.bytesLen).toBe(100);
     expect(recorded[beforeCount + 2]!.multipart?.bytesLen).toBe(50);
   });
@@ -2135,19 +884,16 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
   });
 
   test("Groups, Admin, Boards, Notes, Polls, Reminders, Catalogs, KeepAlive & Custom", async () => {
-    // get_group_info gridVerMap check
     const gi = await client.rpc(100, "zca.get_group_info", { groupIds: ["g_1", "g_2"] });
     expect(gi.ok).toBe(true);
     expect(lastReq().pathname).toBe("/api/group/getmg-v2");
     expect(JSON.parse(lastReq().params?.gridVerMap)).toEqual({ g_1: 0, g_2: 0 });
 
-    // get_group_members_info
     const gm = await client.rpc(101, "zca.get_group_members_info", { memberIds: ["40001", "40002_0"] });
     expect(gm.ok).toBe(true);
     expect(lastReq().pathname).toBe("/api/social/group/members");
     expect(lastReq().params?.friend_pversion_map).toEqual(["40001_0", "40002_0"]);
 
-    // get_group_chat_history
     const gh = await client.rpc(102, "zca.get_group_chat_history", { groupId: "g_1", count: 25, lastActionId: "cursor_9" });
     expect(gh.ok).toBe(true);
     expect(lastReq().pathname).toBe("/api/group/history");
@@ -2220,6 +966,69 @@ describe("zca-rl M3 --stdio NDJSON worker, WS streaming & full Zalo API surface"
     expect(res.ok).toBe(false);
     expect(res.code).toBe(-9);
     expect(res.zaloCode).toBe(225);
+  });
+
+  test("Full E2E cold-start workflow on real linked zca-worker: QR login -> WS AES-GCM -> sendFriendRequest -> sendMessage", async () => {
+    const e2eKey = randomBytes(32);
+    activeSessionKey = e2eKey;
+    const e2eClient = new StdioWorkerClient(workerBin, ["--stdio"]);
+    try {
+      // Cold start: ONLY baseUrl + tlsInsecureLoopback (NO pre-seeded secretKey/uid/serviceMap!)
+      const cfg = await e2eClient.rpc("e1", "ctx.configure", {
+        baseUrl: mockBaseUrl,
+        tlsInsecureLoopback: true,
+      });
+      expect(cfg.ok).toBe(true);
+
+      // 1. Full QR login populates imei, cookies, uid, secretKey, serviceMap, zpw_ws from server!
+      const s = await e2eClient.rpc("e2", "auth.qrStart");
+      expect(s.ok).toBe(true);
+      expect(s.data.state).toBe("Generated");
+
+      const p1 = await e2eClient.rpc("e3", "auth.qrPoll", { timeoutMs: 500 });
+      expect(p1.ok).toBe(true);
+      expect(p1.data.state).toBe(3);
+
+      const p2 = await e2eClient.rpc("e4", "auth.qrPoll", { timeoutMs: 500 });
+      expect(p2.ok).toBe(true);
+      expect(p2.data.state).toBe(4);
+      expect(p2.data.info.uid).toBe("10001");
+      expect(p2.data.info.ws_count).toBe(1);
+
+      // 2. Connect WS using zpw_ws discovered by getLoginInfo & receive real AES-256-GCM frames
+      const wc = await e2eClient.rpc("e5", "ws.connect");
+      expect(wc.ok).toBe(true);
+      const ev = await e2eClient.waitForEvent(
+        (e) => e.event === "zalo.ws" && e.data?.type === "message" && e.data?.data?.msgs?.[0]?.msgId === "m_live_1",
+      );
+      expect(ev.data.data.msgs[0].content).toBe("hello live aes-gcm-zlib ws");
+
+      // 3. Call zca.send_friend_request encrypted with the dynamically obtained e2eKey!
+      const fr = await e2eClient.rpc("e6", "zca.send_friend_request", {
+        toid: "e2e_target_uid",
+        msg: "Ket ban E2E tu zca-rl!",
+      });
+      expect(fr.ok).toBe(true);
+      expect(fr.data.sent).toBe(true);
+      expect(fr.data.toid).toBe("e2e_target_uid");
+
+      // 4. Call zca.send_message encrypted with the dynamically obtained e2eKey!
+      const sm = await e2eClient.rpc("e7", "zca.send_message", {
+        threadId: "e2e_target_uid",
+        threadType: 0,
+        msg: "Tin nhan E2E thuan Rul!",
+      });
+      expect(sm.ok).toBe(true);
+      expect(sm.data.echo.message).toBe("Tin nhan E2E thuan Rul!");
+
+      // 5. Disconnect WS & clean exit
+      const wd = await e2eClient.rpc("e8", "ws.disconnect", { code: 1000 });
+      expect(wd.ok).toBe(true);
+    } finally {
+      activeSessionKey = SESSION_KEY_BYTES;
+      const code = await e2eClient.closeEof();
+      expect(code).toBe(0);
+    }
   });
 
   test("SIGTERM triggers clean shutdown with exit code 0", async () => {

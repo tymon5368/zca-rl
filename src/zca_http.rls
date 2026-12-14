@@ -3973,7 +3973,8 @@ _ = RegionStore u8x1 6 %bo $f59_u8v76
 Br 0
 End
 End
-$f59_cr77 = Call 46(2, %ulen, %bo, 4)
+$f59_ul_zpw = Call 54(%ulen)
+$f59_cr77 = Call 46(2, $f59_ul_zpw, %bo, 4)
 $f59_lt78 = CmpLt $f59_cr77 0
 If $f59_lt78
 _ = Call 52()
