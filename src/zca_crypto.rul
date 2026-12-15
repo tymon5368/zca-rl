@@ -1,4 +1,4 @@
-# zca-rl Module M1.1: Crypto & Decompression (100% Pure Rul v1.2, Compact .rls)
+# zca-rl Module M1.1: Crypto & Decompression (100% Pure Rul v1.2, Compact .rul)
 # Provides OpenSSL 3 EVP MD5 / AES-128/256-CBC / AES-128/256-GCM (16B IV + 16B AAD),
 # libz inflate (raw deflate -15, zlib 15, gzip 31, auto), Zalo get_sign_key, UUID,
 # URL percent-codec, ParamsEncryptor v2, encodeAES/decodeAES, and WS decrypt_ws_data.

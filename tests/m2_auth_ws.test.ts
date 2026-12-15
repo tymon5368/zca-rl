@@ -30,7 +30,7 @@ function findStdlibDir(): string {
     join(homedir(), "Project", "rul", "stdlib"),
   ].filter((p): p is string => Boolean(p));
   for (const dir of candidates) {
-    if (existsSync(join(dir, "ws_frame.rls")) && existsSync(join(dir, "tls.rls"))) {
+    if (existsSync(join(dir, "ws_frame.rul")) && existsSync(join(dir, "tls.rul"))) {
       return dir;
     }
   }
@@ -123,7 +123,7 @@ beforeAll(() => {
   harnessBin = join(tmpDir, "m2_harness");
 
   // Verify M2 modules independently first
-  for (const mod of ["src/zca_auth.rls", "src/zca_ws.rls"]) {
+  for (const mod of ["src/zca_auth.rul", "src/zca_ws.rul"]) {
     const chk = spawnSync(rul, ["check", "--module", join(REPO_ROOT, mod)], { encoding: "utf8" });
     if (chk.status !== 0) {
       throw new Error(`rul check --module ${mod} failed:\n${chk.stdout}\n${chk.stderr}`);
@@ -134,19 +134,19 @@ beforeAll(() => {
   const linkArgs = [
     "link",
     "-O",
-    join(stdlib, "io.rls"),
-    join(stdlib, "hex.rls"),
-    join(stdlib, "base64.rls"),
-    join(stdlib, "json_tape.rls"),
-    join(stdlib, "tls.rls"),
-    join(stdlib, "http_client.rls"),
-    join(stdlib, "ws_frame.rls"),
-    join(REPO_ROOT, "src/zca_crypto.rls"),
-    join(REPO_ROOT, "src/zca_context.rls"),
-    join(REPO_ROOT, "src/zca_http.rls"),
-    join(REPO_ROOT, "src/zca_auth.rls"),
-    join(REPO_ROOT, "src/zca_ws.rls"),
-    join(REPO_ROOT, "tests/stubs/m2_harness.rls"),
+    join(stdlib, "io.rul"),
+    join(stdlib, "hex.rul"),
+    join(stdlib, "base64.rul"),
+    join(stdlib, "json_tape.rul"),
+    join(stdlib, "tls.rul"),
+    join(stdlib, "http_client.rul"),
+    join(stdlib, "ws_frame.rul"),
+    join(REPO_ROOT, "src/zca_crypto.rul"),
+    join(REPO_ROOT, "src/zca_context.rul"),
+    join(REPO_ROOT, "src/zca_http.rul"),
+    join(REPO_ROOT, "src/zca_auth.rul"),
+    join(REPO_ROOT, "src/zca_ws.rul"),
+    join(REPO_ROOT, "tests/stubs/m2_harness.rul"),
     "-o",
     rlPath,
     "--entry",
@@ -168,7 +168,7 @@ afterAll(() => {
   }
 });
 
-describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rls)", () => {
+describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rul)", () => {
   test("QR state machine: Generated -> waiting(8) -> Scanned -> waiting(8) -> Confirmed -> getLoginInfo/getServerInfo", async () => {
     let scanPolls = 0;
     let confirmPolls = 0;
@@ -471,7 +471,7 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rls)", () => {
   });
 });
 
-describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rls)", () => {
+describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
   test("Binary frames, encrypt_type 0..3 (plain/zlib/AES-CBC/AES-GCM), PING/PONG, heartbeat, old sync & close codes", async () => {
     const cipherKeyBytes = randomBytes(32);
     const cipherKeyB64 = cipherKeyBytes.toString("base64");
@@ -745,7 +745,7 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rls)", () => {
     }
   });
 
-  test("Real TLS wss://127.0.0.1 over OpenSSL 3 Memory BIOs (stdlib/tls.rls) + security gate for plaintext ws://", async () => {
+  test("Real TLS wss://127.0.0.1 over OpenSSL 3 Memory BIOs (stdlib/tls.rul) + security gate for plaintext ws://", async () => {
     // 1. Plaintext ws:// rejected with ZCA_ERR_TLS (-7) when loopback flag is 0
     const blocked = await runHarness(["ws_session", "ws://127.0.0.1:1/ws", "", "no_loopback_flag"]);
     expect(blocked.status).toBe(0);

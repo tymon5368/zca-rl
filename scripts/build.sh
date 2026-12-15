@@ -14,7 +14,7 @@ if [[ -z "${RUL_STDLIB_DIR:-}" ]]; then
     "${REPO_ROOT}/../rul/stdlib" \
     "${REPO_ROOT}/../test/rul/stdlib" \
     "${HOME}/Project/rul/stdlib"; do
-    if [[ -d "${cand}" && -f "${cand}/json_tape.rls" ]]; then
+    if [[ -d "${cand}" && -f "${cand}/json_tape.rul" ]]; then
       RUL_STDLIB_DIR="${cand}"
       break
     fi
@@ -38,21 +38,21 @@ if [[ "${1:-}" == "--check-only" ]]; then
 fi
 
 STDLIB_MODS=(
-  "${RUL_STDLIB_DIR}/base64.rls"
-  "${RUL_STDLIB_DIR}/json_tape.rls"
-  "${RUL_STDLIB_DIR}/tls.rls"
-  "${RUL_STDLIB_DIR}/http_client.rls"
-  "${RUL_STDLIB_DIR}/ws_frame.rls"
+  "${RUL_STDLIB_DIR}/base64.rul"
+  "${RUL_STDLIB_DIR}/json_tape.rul"
+  "${RUL_STDLIB_DIR}/tls.rul"
+  "${RUL_STDLIB_DIR}/http_client.rul"
+  "${RUL_STDLIB_DIR}/ws_frame.rul"
 )
 
 APP_MODS=(
-  "${M1_DIR}/zca_crypto.rls"
-  "${M1_DIR}/zca_context.rls"
-  "${M1_DIR}/zca_http.rls"
-  "${M2_DIR}/zca_auth.rls"
-  "${M2_DIR}/zca_ws.rls"
-  "${M3_DIR}/zca_apis.rls"
-  "${BIN_DIR}/zca_worker.rls"
+  "${M1_DIR}/zca_crypto.rul"
+  "${M1_DIR}/zca_context.rul"
+  "${M1_DIR}/zca_http.rul"
+  "${M2_DIR}/zca_auth.rul"
+  "${M2_DIR}/zca_ws.rul"
+  "${M3_DIR}/zca_apis.rul"
+  "${BIN_DIR}/zca_worker.rul"
 )
 
 if [[ "${CHECK_ONLY}" -eq 1 ]]; then
@@ -64,7 +64,7 @@ if [[ "${CHECK_ONLY}" -eq 1 ]]; then
     fi
   done
   if [[ "${checked}" -eq 0 ]]; then
-    echo "error: no .rls modules found to check" >&2
+    echo "error: no .rul modules found to check" >&2
     exit 1
   fi
   echo "[zca-rl] checked ${checked} module(s) OK"

@@ -1,6 +1,6 @@
 # zca-rl Cross-Module ABI & Region Linking Specification (Rul v1.2)
 
-All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain` (`lo=0`) bounded regions and explicit capability declarations. Zero Rust source files and zero Node.js runtime dependencies are permitted.
+All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rul` files using `Plain` (`lo=0`) bounded regions and explicit capability declarations. Zero Rust source files and zero Node.js runtime dependencies are permitted.
 
 ## 1. Rul v1.2 Linking Conventions
 - **Max Function Arity (`<= 4`):** Every `export func` takes `0..4` `i64` parameters and returns `i64` (`>= 0` byte length / state code on success, `< 0` `ZCA_ERR_*` code on failure).
@@ -8,10 +8,10 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   `span = ((off & 0xFFFFFFFF) << 32) | (len & 0xFFFFFFFF)`
   (`off = (span >> 32) & 0xFFFFFFFF`, `len = span & 0xFFFFFFFF`).
 - **Link Order:**
-  1. Rul stdlib: `io.rls`, `hex.rls`, `base64.rls`, `json_tape.rls`, `tls.rls`, `http_client.rls`, `ws_frame.rls`
-  2. M1: `src/zca_crypto.rls`, `src/zca_context.rls`, `src/zca_http.rls`
-  3. M2: `src/zca_auth.rls`, `src/zca_ws.rls`
-  4. M3: `src/zca_apis.rls`, `bin/zca_worker.rls` (`--entry zca_worker::main`)
+  1. Rul stdlib: `io.rul`, `hex.rul`, `base64.rul`, `json_tape.rul`, `tls.rul`, `http_client.rul`, `ws_frame.rul`
+  2. M1: `src/zca_crypto.rul`, `src/zca_context.rul`, `src/zca_http.rul`
+  3. M2: `src/zca_auth.rul`, `src/zca_ws.rul`
+  4. M3: `src/zca_apis.rul`, `bin/zca_worker.rul` (`--entry zca_worker::main`)
 - **Zero-Secret Hygiene:** Sensitive key buffers (`zcac.key`, `zcactx` `secret_key` slots) MUST be explicitly zeroed immediately after encrypt/decrypt or session reset/shutdown. Never log cookies, `secret_key`, `zcid`, or tokens. Never hardcode machine-local absolute paths in any source, script, or test file.
 
 ## 2. Error Codes (`i64 < 0`)
@@ -33,7 +33,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
 
 ## 3. Module Exports
 
-### 3.1 `src/zca_crypto.rls` (`cap FFI|DIVERGE`)
+### 3.1 `src/zca_crypto.rul` (`cap FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcac.in` (`u8:plain`, `0..16777216`): 16 MiB input scratch (params, ciphertexts, compressed frames, raw strings).
   - `zcac.out` (`u8:plain`, `0..33554432`): 32 MiB output scratch (digests, encrypted/decrypted/inflated bytes).
@@ -64,7 +64,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   - `zcac::params_encrypt_v2(zcid_type, ts_ms, imei_and_pt_packed, out_off) -> b64_len | <0` (1:1 `ParamsEncryptor` `enc_ver=v2`: reads `imei` at `zcac.in[imei_off..+imei_len]`, `zcid_ext` random/seeded hex if `zcac.meta[1]>0` else CSPRNG, writes `zcid` to `zcac.key[160..+zcid_len]`, `zcid_ext` to `zcac.key[224..+ext_len]`, encrypts plaintext JSON at `zcac.in[pt_off..+pt_len]` into Base64 at `zcac.out[out_off..]`; `imei_and_pt_packed` packs `imei_len` in low 16 bits of `zcac.meta[2]` or reads `imei` at `zcac.in[0..imei_len]` and plaintext at `zcac.in[256..256+pt_len]` where `imei_and_pt_packed = (imei_len << 32) | pt_len`)
   - `zcac::decrypt_ws_data(enc_type, key_b64_span, data_b64_span, out_off) -> json_len | <0` (1:1 `decrypt_resp` for WebSocket `encrypt_type` `0`, `1`, `2`, `3`: URL/std base64 decode, slices 16B IV + 16B AAD when `enc_type` is `2` or `3`, AES-CBC/GCM decrypt + `libz` inflate into `zcac.out[out_off..]`)
 
-### 3.2 `src/zca_context.rls` (`cap FFI|DIVERGE`)
+### 3.2 `src/zca_context.rul` (`cap FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcactx.buf` (`u8:plain`, `0..524288`): session fields, Cookie Jar string arena, `service_map` URLs, and caller I/O scratch (`zcactx.buf[393216..524288)` reserved 128 KiB scratch for caller arguments/outputs).
   - `zcactx.idx` (`i64:plain`, `0..2048`):
@@ -92,7 +92,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   - `zcactx::service_get_url(svc_id, dst_off) -> url_len | <0`
   - `zcactx::ws_next_url(dst_off) -> url_len | <0`
 
-### 3.3 `src/zca_http.rls` (`cap NET|FS_READ|CLOCK|FFI|DIVERGE`)
+### 3.3 `src/zca_http.rul` (`cap NET|FS_READ|CLOCK|FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcah.req` (`u8:plain`, `0..33554432`): URL (`[0..4096)`), extra headers/filename (`[4096..16384)`), request body / JSON params / upload chunk (`[16384..)`).
   - `zcah.resp` (`u8:plain`, `0..33554432`): raw or decrypted response payload (`[0..resp_len)`).
@@ -108,7 +108,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
       - `0x08`: pass `plain_json_span` as unencrypted query/form parameters (with `zpw_ver` & `zpw_type`) and decrypt `data` if string
   - `zcah::upload_chunk_multipart(url_span, field_name_span, filename_span, chunk_span) -> dec_json_len | <0`
 
-### 3.4 `src/zca_auth.rls` (`cap NET|FS_WRITE|CLOCK|FFI|DIVERGE`)
+### 3.4 `src/zca_auth.rul` (`cap NET|FS_WRITE|CLOCK|FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcaa.buf` (`u8:plain`, `0..2097152`): QR PNG base64 (`[0..qr_len)`), scanned profile JSON (`[1048576..)`), auth scratch.
   - `zcaa.state` (`i64:plain`, `0..64`): `[0]=qr_state` (`0=Idle, 1=Bootstrapped, 2=Generated, 3=Scanned, 4=Confirmed, 5=Expired, 6=Declined, 7=Aborted`), `[1]=qr_b64_len`, `[2]=info_json_off`, `[3]=info_json_len`.
@@ -119,7 +119,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   - `zcaa::qr_abort() -> 0`
   - `zcaa::login_cookie(out_json_off) -> out_json_len | <0` (restores `(imei, user_agent, cookies)` in `zcactx`, executes `getLoginInfo` + `getServerInfo`, populates `uid`, `secret_key`, `service_map`, returns account summary JSON)
 
-### 3.5 `src/zca_ws.rls` (`cap NET|CLOCK|FFI|DIVERGE`)
+### 3.5 `src/zca_ws.rul` (`cap NET|CLOCK|FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcaws.ev` (`u8:plain`, `0..16777216`): normalized event JSON output (`{"type":"message"|"group_message"|"reaction"|"undo"|"seen"|"typing"|"friend"|"cipher_key"|"connected"|"closed",...}`).
   - `zcaws.state` (`i64:plain`, `0..128`): `[0]=connected` (`0`/`1`), `[1]=sock_fd` (`-1` when closed), `[2]=tls_slot`, `[3]=ping_interval_ms` (default `20000`), `[4]=last_close_code`, `[5]=retry_count`, `[6]=cmd`, `[7]=sub_cmd`.
@@ -132,7 +132,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   - `zcaws::request_old_reactions(thread_type, req_id_span) -> 0 | <0`
   - `zcaws::disconnect(close_code) -> 0`
 
-### 3.6 `src/zca_apis.rls` (`cap NET|FS_READ|CLOCK|FFI|DIVERGE`)
+### 3.6 `src/zca_apis.rul` (`cap NET|FS_READ|CLOCK|FFI|DIVERGE`)
 - **Exported Regions:**
   - `zcaapi.in` (`u8:plain`, `0..16777216`): caller op name (`[0..256)`) and JSON arguments (`[256..)`).
   - `zcaapi.out` (`u8:plain`, `0..16777216`): JSON result payload.
@@ -141,6 +141,6 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rls` files using `Plain
   - `zcaapi::init() -> 0`
   - `zcaapi::dispatch(op_span, args_span, out_off) -> out_json_len | <0`
 
-### 3.7 `bin/zca_worker.rls` (`cap STDIO|FS_READ|FS_WRITE|NET|CLOCK|DIVERGE|FFI`)
+### 3.7 `bin/zca_worker.rul` (`cap STDIO|FS_READ|FS_WRITE|NET|CLOCK|DIVERGE|FFI`)
 - **Exported Entry:** `zca_worker::main`
 - **Modes:** `--version`, `--json <op> <args_json>`, `--stdio` (NDJSON request/response + live WSS `{"event":...}` streaming over `poll()`).

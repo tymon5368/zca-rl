@@ -1,4 +1,4 @@
-# zca-rl M1 Parity Test Harness (100% Pure Rul v1.2 Compact .rls)
+# zca-rl M1 Parity Test Harness (100% Pure Rul v1.2 Compact .rul)
 # Exercises all exported functions of zca_crypto, zca_context, and zca_http
 # plus memory zeroize invariants for automated bun test verification.
 cap STDIO|NET|FS_READ|CLOCK|FFI|DIVERGE
