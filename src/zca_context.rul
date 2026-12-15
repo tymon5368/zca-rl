@@ -1,5 +1,5 @@
 # zca-rl Module M1.2: Session Context, Cookie Jar, Service Map & WS Rotation
-# 100% Pure Rul v1.2 Compact .rls.
+# 100% Pure Rul v1.2 Compact .rul.
 #
 # Exported Regions:
 #   zcactx.buf (u8:plain,  0..524288)  [393216..524288) reserved caller I/O scratch

@@ -1,4 +1,4 @@
-# zca-rl M3: Standalone Pure-Rul NDJSON Stdio Worker & CLI (bin/zca_worker.rls)
+# zca-rl M3: Standalone Pure-Rul NDJSON Stdio Worker & CLI (bin/zca_worker.rul)
 # Modes: --version | --json <op> [args_json] | --stdio (default, poll-multiplexed stdin + WSS)
 cap STDIO|FS_READ|FS_WRITE|NET|CLOCK|DIVERGE|FFI
 default fg=1 pol=simd

@@ -1,5 +1,5 @@
 # zca-rl Module M1.3: Encrypted HTTPS/HTTP Transport & Multipart Chunk Uploader
-# 100% Pure Rul v1.2 Compact .rls using stdlib/tls.rls + stdlib/http_client.rls.
+# 100% Pure Rul v1.2 Compact .rul using stdlib/tls.rul + stdlib/http_client.rul.
 # - HTTPS with OpenSSL 3 SSL_VERIFY_PEER + SNI + system CA roots by default.
 # - Loopback HTTP/self-signed HTTPS (127.0.0.1/localhost/::1) permitted ONLY when zcactx.idx[6] == 1.
 # - Automatically injects Zalo headers (User-Agent, Origin, Referer, Cookie) and ingests all Set-Cookie headers.
