@@ -3,5 +3,8 @@
 *.rl binary diff=rul
 
 # Exclude auxiliary parity test harnesses & build scripts from GitHub language statistics
+# Note: libgit2/Rugged fnmatch requires both direct (`dir/*.ext`) and nested (`dir/**/*.ext`) patterns.
+tests/*.ts -linguist-detectable
 tests/**/*.ts -linguist-detectable
+scripts/*.sh -linguist-detectable
 scripts/**/*.sh -linguist-detectable
