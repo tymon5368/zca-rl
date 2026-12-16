@@ -62,8 +62,10 @@ import func zcaws::poll_step 15
 import func zcaws::request_old_messages 16
 import func zcaws::request_old_reactions 17
 import func zcaws::disconnect 18
+import func zcaws::request_old_messages_since 19
+import func zcaws::request_old_reactions_since 20
 
-export func m2_harness::main 23
+export func m2_harness::main 25
 
 # Imported Region Declarations
 proof auto rule=region_decl target=0 lo=0 hi=67108864 witness=u8:plain
@@ -119,10 +121,12 @@ proof auto rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=19 lo=2 hi=i64,i64 witness=i64
-proof auto rule=func_sig target=20 lo=1 hi=i64 witness=i64
-proof auto rule=func_sig target=21 lo=3 hi=i64,i64,i64 witness=i64
-proof auto rule=func_sig target=22 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_messages_since lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_reactions_since lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=21 lo=2 hi=i64,i64 witness=i64
+proof auto rule=func_sig target=22 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=23 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=24 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=m2_harness::main lo=0 hi=0 witness=i64
 
 # Region Effects
@@ -145,10 +149,12 @@ func_region_effect func=zcaws::poll_step slots=2..=8,15..=24,30,31 pre=owned pos
 func_region_effect func=zcaws::request_old_messages slots=6..=8,16..=18,30,31 pre=owned post=owned
 func_region_effect func=zcaws::request_old_reactions slots=6..=8,16..=18,30,31 pre=owned post=owned
 func_region_effect func=zcaws::disconnect slots=6..=8,16..=18,30,31 pre=owned post=owned
-func_region_effect func=19 slots=32 pre=owned post=owned
-func_region_effect func=20 slots=32 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages_since slots=6..=8,16..=18,30,31 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions_since slots=6..=8,16..=18,30,31 pre=owned post=owned
 func_region_effect func=21 slots=32 pre=owned post=owned
-func_region_effect func=22 slots=23,24,32 pre=owned post=owned
+func_region_effect func=22 slots=32 pre=owned post=owned
+func_region_effect func=23 slots=32 pre=owned post=owned
+func_region_effect func=24 slots=23,24,32 pre=owned post=owned
 func_region_effect func=m2_harness::main slots=0..=32 pre=owned post=owned
 
 data seg 0 {
@@ -182,10 +188,21 @@ data seg 0 {
   S_WS_JSON_MID = "\",\""
   S_WS_JSON2 = "\"]}"
   S_CUSTOM_REQ = "custom_grp_req_42"
+  S_MODE_SINCE = "ws_old_since"
+  S_P_BADARG = "BAD_ARG rc="
+  S_P_CLCALL = "CLOSED_CALL rc="
+  S_LAST_UM = "100500"
+  S_REQ_UM = "req_u_msg"
+  S_LAST_GM = "grp\"cur\\9\n"
+  S_REQ_GM = "req_g_msg"
+  S_LAST_UR = "react_u_42"
+  S_REQ_UR = "req_u_rx"
+  S_LAST_GR = "react_g_77"
+  S_REQ_GR = "req_g_rx"
 }
 
-# func 19: write_seg_stdout(seg_off, seg_len) -> 0
-Func 19
+# func 21: write_seg_stdout(seg_off, seg_len) -> 0
+Func 21
 local %so = 0
 local %sl = 1
 local %i = 2
@@ -205,8 +222,8 @@ End
 _ = SysWrite 1 32 0 %sl
 End 0
 
-# func 20: write_i64_stdout(val) -> 0
-Func 20
+# func 22: write_i64_stdout(val) -> 0
+Func 22
 local %val = 0
 local %pos = 1
 local %cnt = 2
@@ -263,8 +280,8 @@ End
 _ = SysWrite 1 32 0 %pos
 End 0
 
-# func 21: eq_buf32_seg(off, len, seg_off_and_len_packed) -> 1 or 0
-Func 21
+# func 23: eq_buf32_seg(off, len, seg_off_and_len_packed) -> 1 or 0
+Func 23
 local %off = 0
 local %len = 1
 local %pk = 2
@@ -301,35 +318,35 @@ Block
 End
 End 1
 
-# func 22: print_ctx_summary() -> 0
-Func 22
-_ = Call 19(S_P_CTX1.off, S_P_CTX1.len)
+# func 24: print_ctx_summary() -> 0
+Func 24
+_ = Call 21(S_P_CTX1.off, S_P_CTX1.len)
 $h22_li = RegionLoad i64x1 24 2
-_ = Call 20($h22_li)
-_ = Call 19(S_P_CTX2.off, S_P_CTX2.len)
+_ = Call 22($h22_li)
+_ = Call 21(S_P_CTX2.off, S_P_CTX2.len)
 $h22_wc = RegionLoad i64x1 24 4
-_ = Call 20($h22_wc)
-_ = Call 19(S_P_CTX3.off, S_P_CTX3.len)
+_ = Call 22($h22_wc)
+_ = Call 21(S_P_CTX3.off, S_P_CTX3.len)
 $h22_cc = RegionLoad i64x1 24 3
-_ = Call 20($h22_cc)
-_ = Call 19(S_P_CTX4.off, S_P_CTX4.len)
+_ = Call 22($h22_cc)
+_ = Call 21(S_P_CTX4.off, S_P_CTX4.len)
 $h22_zv = RegionLoad i64x1 24 0
-_ = Call 20($h22_zv)
-_ = Call 19(S_P_CTX5.off, S_P_CTX5.len)
+_ = Call 22($h22_zv)
+_ = Call 21(S_P_CTX5.off, S_P_CTX5.len)
 $h22_skl = Call zcactx::get_field(5, CTX_SCRATCH)
 $h22_hsk = CmpGt $h22_skl 0
 If $h22_hsk
-  _ = Call 20(1)
+  _ = Call 22(1)
 Else
-  _ = Call 20(0)
+  _ = Call 22(0)
 End
-_ = Call 19(S_P_CTX6.off, S_P_CTX6.len)
+_ = Call 21(S_P_CTX6.off, S_P_CTX6.len)
 $h22_ul = Call zcactx::get_field(4, CTX_SCRATCH)
 $h22_hu = CmpGt $h22_ul 0
 If $h22_hu
   _ = SysWrite 1 23 CTX_SCRATCH $h22_ul
 End
-_ = Call 19(S_NL.off, S_NL.len)
+_ = Call 21(S_NL.off, S_NL.len)
 End 0
 
 # ============================================================================
@@ -347,6 +364,7 @@ local %i = 7
 local %pos = 8
 local %sent_old = 9
 local %reconn = 10
+local %is_since = 11
 
 RegionNew u8x1 32 65536
 _ = Call zcac::init()
@@ -373,11 +391,15 @@ If $hm_ge4
   %a3_len = SysArgv 3 32 16384 4096
 End
 
-# Check mode == "ws_session"
+# Check mode == "ws_session" or "ws_old_since"
 $hm_sh_ws = Shl S_MODE_WS.off 32
 $hm_pk_ws = BitOr $hm_sh_ws S_MODE_WS.len
-$hm_is_ws = Call 21(4096, %m_len, $hm_pk_ws)
-$hm_m_ws = CmpEq $hm_is_ws 1
+$hm_is_ws = Call 23(4096, %m_len, $hm_pk_ws)
+$hm_sh_sn = Shl S_MODE_SINCE.off 32
+$hm_pk_sn = BitOr $hm_sh_sn S_MODE_SINCE.len
+%is_since = Call 23(4096, %m_len, $hm_pk_sn)
+$hm_ws_any = BitOr $hm_is_ws %is_since
+$hm_m_ws = CmpEq $hm_ws_any 1
 If $hm_m_ws
   # Build {"zpw_ws":["<arg1>"[,"<arg2>"]]} in zcactx.buf[CTX_SCRATCH..]
   %pos = CTX_SCRATCH
@@ -496,7 +518,7 @@ If $hm_m_ws
   # Enable loopback flag unless arg3 == "no_loopback_flag"
   $hm_sh_nl = Shl S_ARG_NOLB.off 32
   $hm_pk_nl = BitOr $hm_sh_nl S_ARG_NOLB.len
-  $hm_is_nl = Call 21(16384, %a3_len, $hm_pk_nl)
+  $hm_is_nl = Call 23(16384, %a3_len, $hm_pk_nl)
   $hm_en_lb = CmpEq $hm_is_nl 0
   If $hm_en_lb
     RegionStore i64x1 24 6 1
@@ -505,9 +527,9 @@ If $hm_m_ws
   RegionStore i64x1 31 3 120
 
   %rc = Call zcaws::connect()
-  _ = Call 19(S_P_CONN.off, S_P_CONN.len)
-  _ = Call 20(%rc)
-  _ = Call 19(S_NL.off, S_NL.len)
+  _ = Call 21(S_P_CONN.off, S_P_CONN.len)
+  _ = Call 22(%rc)
+  _ = Call 21(S_NL.off, S_NL.len)
   $hm_cf = CmpLt %rc 0
   If $hm_cf
     Return 0
@@ -524,9 +546,9 @@ If $hm_m_ws
       %rc = Call zcaws::poll_step(100, 0)
       $hm_got = CmpGt %rc 0
       If $hm_got
-        _ = Call 19(S_P_EV.off, S_P_EV.len)
+        _ = Call 21(S_P_EV.off, S_P_EV.len)
         _ = SysWrite 1 30 0 %rc
-        _ = Call 19(S_NL.off, S_NL.len)
+        _ = Call 21(S_NL.off, S_NL.len)
         $hm_cmd = RegionLoad i64x1 31 6
         $hm_sub = RegionLoad i64x1 31 7
         $hm_c1m = CmpEq $hm_cmd 1
@@ -536,27 +558,172 @@ If $hm_m_ws
         $hm_do_old = MaskAnd $hm_k1 $hm_nso
         If $hm_do_old
           %sent_old = 1
-          _ = Call zcaws::request_old_messages(0, 0)
-          # Copy custom req_id to zcaws.ev[1048576..]
-          %i = 0
-          Block
-            Loop
-              $hm_rq = CmpLt %i S_CUSTOM_REQ.len
-              $hm_rqd = MaskNot $hm_rq
-              BrIf $hm_rqd 1
-              $hm_rqs = Add S_CUSTOM_REQ.off %i
-              $hm_rqb = ConstDataLoad u8x1 0 $hm_rqs
-              $hm_rqp = Add 1048576 %i
-              RegionStore u8x1 30 $hm_rqp $hm_rqb
-              %i = Add %i 1
-              Br 0
+          $hm_isn = CmpEq %is_since 1
+          If $hm_isn
+            # 1..4: lastId = null for all 4 commands (510, 511, 610, 611)
+            _ = Call zcaws::request_old_messages_since(0, 0, 0)
+            _ = Call zcaws::request_old_messages_since(1, 0, 0)
+            _ = Call zcaws::request_old_reactions_since(0, 0, 0)
+            _ = Call zcaws::request_old_reactions_since(1, 0, 0)
+            # 5: 510 with lastId="100500", req_id="req_u_msg"
+            %i = 0
+            Block
+              Loop
+                $hs_l1 = CmpLt %i S_LAST_UM.len
+                $hs_d1 = MaskNot $hs_l1
+                BrIf $hs_d1 1
+                $hs_s1 = Add S_LAST_UM.off %i
+                $hs_b1 = ConstDataLoad u8x1 0 $hs_s1
+                $hs_p1 = Add 1048576 %i
+                RegionStore u8x1 30 $hs_p1 $hs_b1
+                %i = Add %i 1
+                Br 0
+              End
             End
+            %i = 0
+            Block
+              Loop
+                $hs_l2 = CmpLt %i S_REQ_UM.len
+                $hs_d2 = MaskNot $hs_l2
+                BrIf $hs_d2 1
+                $hs_s2 = Add S_REQ_UM.off %i
+                $hs_b2 = ConstDataLoad u8x1 0 $hs_s2
+                $hs_p2 = Add 1052672 %i
+                RegionStore u8x1 30 $hs_p2 $hs_b2
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            $hs_ls1 = Shl 1048576 32
+            $hs_lsp1 = BitOr $hs_ls1 S_LAST_UM.len
+            $hs_rs1 = Shl 1052672 32
+            $hs_rsp1 = BitOr $hs_rs1 S_REQ_UM.len
+            _ = Call zcaws::request_old_messages_since(0, $hs_lsp1, $hs_rsp1)
+            # 6: 511 with lastId='grp"cur\9\n', req_id="req_g_msg"
+            %i = 0
+            Block
+              Loop
+                $hs_l3 = CmpLt %i S_LAST_GM.len
+                $hs_d3 = MaskNot $hs_l3
+                BrIf $hs_d3 1
+                $hs_s3 = Add S_LAST_GM.off %i
+                $hs_b3 = ConstDataLoad u8x1 0 $hs_s3
+                $hs_p3 = Add 1048576 %i
+                RegionStore u8x1 30 $hs_p3 $hs_b3
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            %i = 0
+            Block
+              Loop
+                $hs_l4 = CmpLt %i S_REQ_GM.len
+                $hs_d4 = MaskNot $hs_l4
+                BrIf $hs_d4 1
+                $hs_s4 = Add S_REQ_GM.off %i
+                $hs_b4 = ConstDataLoad u8x1 0 $hs_s4
+                $hs_p4 = Add 1052672 %i
+                RegionStore u8x1 30 $hs_p4 $hs_b4
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            $hs_lsp2 = BitOr $hs_ls1 S_LAST_GM.len
+            $hs_rsp2 = BitOr $hs_rs1 S_REQ_GM.len
+            _ = Call zcaws::request_old_messages_since(1, $hs_lsp2, $hs_rsp2)
+            # 7: 610 with lastId="react_u_42", req_id="req_u_rx"
+            %i = 0
+            Block
+              Loop
+                $hs_l5 = CmpLt %i S_LAST_UR.len
+                $hs_d5 = MaskNot $hs_l5
+                BrIf $hs_d5 1
+                $hs_s5 = Add S_LAST_UR.off %i
+                $hs_b5 = ConstDataLoad u8x1 0 $hs_s5
+                $hs_p5 = Add 1048576 %i
+                RegionStore u8x1 30 $hs_p5 $hs_b5
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            %i = 0
+            Block
+              Loop
+                $hs_l6 = CmpLt %i S_REQ_UR.len
+                $hs_d6 = MaskNot $hs_l6
+                BrIf $hs_d6 1
+                $hs_s6 = Add S_REQ_UR.off %i
+                $hs_b6 = ConstDataLoad u8x1 0 $hs_s6
+                $hs_p6 = Add 1052672 %i
+                RegionStore u8x1 30 $hs_p6 $hs_b6
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            $hs_lsp3 = BitOr $hs_ls1 S_LAST_UR.len
+            $hs_rsp3 = BitOr $hs_rs1 S_REQ_UR.len
+            _ = Call zcaws::request_old_reactions_since(0, $hs_lsp3, $hs_rsp3)
+            # 8: 611 with lastId="react_g_77", req_id="req_g_rx"
+            %i = 0
+            Block
+              Loop
+                $hs_l7 = CmpLt %i S_LAST_GR.len
+                $hs_d7 = MaskNot $hs_l7
+                BrIf $hs_d7 1
+                $hs_s7 = Add S_LAST_GR.off %i
+                $hs_b7 = ConstDataLoad u8x1 0 $hs_s7
+                $hs_p7 = Add 1048576 %i
+                RegionStore u8x1 30 $hs_p7 $hs_b7
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            %i = 0
+            Block
+              Loop
+                $hs_l8 = CmpLt %i S_REQ_GR.len
+                $hs_d8 = MaskNot $hs_l8
+                BrIf $hs_d8 1
+                $hs_s8 = Add S_REQ_GR.off %i
+                $hs_b8 = ConstDataLoad u8x1 0 $hs_s8
+                $hs_p8 = Add 1052672 %i
+                RegionStore u8x1 30 $hs_p8 $hs_b8
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            $hs_lsp4 = BitOr $hs_ls1 S_LAST_GR.len
+            $hs_rsp4 = BitOr $hs_rs1 S_REQ_GR.len
+            _ = Call zcaws::request_old_reactions_since(1, $hs_lsp4, $hs_rsp4)
+            # 9: Bounds validation -> ZCA_ERR_INVALID_ARG (-1)
+            $hs_bad = BitOr $hs_ls1 5000
+            $hs_brc = Call zcaws::request_old_messages_since(0, $hs_bad, 0)
+            _ = Call 21(S_P_BADARG.off, S_P_BADARG.len)
+            _ = Call 22($hs_brc)
+            _ = Call 21(S_NL.off, S_NL.len)
+          Else
+            _ = Call zcaws::request_old_messages(0, 0)
+            # Copy custom req_id to zcaws.ev[1048576..]
+            %i = 0
+            Block
+              Loop
+                $hm_rq = CmpLt %i S_CUSTOM_REQ.len
+                $hm_rqd = MaskNot $hm_rq
+                BrIf $hm_rqd 1
+                $hm_rqs = Add S_CUSTOM_REQ.off %i
+                $hm_rqb = ConstDataLoad u8x1 0 $hm_rqs
+                $hm_rqp = Add 1048576 %i
+                RegionStore u8x1 30 $hm_rqp $hm_rqb
+                %i = Add %i 1
+                Br 0
+              End
+            End
+            $hm_rqs1 = Shl 1048576 32
+            $hm_rqsp = BitOr $hm_rqs1 S_CUSTOM_REQ.len
+            _ = Call zcaws::request_old_messages(1, $hm_rqsp)
+            _ = Call zcaws::request_old_reactions(0, 0)
+            _ = Call zcaws::request_old_reactions(1, 0)
           End
-          $hm_rqs1 = Shl 1048576 32
-          $hm_rqsp = BitOr $hm_rqs1 S_CUSTOM_REQ.len
-          _ = Call zcaws::request_old_messages(1, $hm_rqsp)
-          _ = Call zcaws::request_old_reactions(0, 0)
-          _ = Call zcaws::request_old_reactions(1, 0)
         End
       End
       $hm_cl = CmpEq %rc -14
@@ -564,16 +731,16 @@ If $hm_m_ws
         $hm_code = RegionLoad i64x1 31 4
         $hm_rcnt = RegionLoad i64x1 31 5
         $hm_clen = RegionLoad i64x1 31 18
-        _ = Call 19(S_P_CLOSED.off, S_P_CLOSED.len)
-        _ = Call 20($hm_code)
-        _ = Call 19(S_P_RETRY.off, S_P_RETRY.len)
-        _ = Call 20($hm_rcnt)
-        _ = Call 19(S_SP.off, S_SP.len)
+        _ = Call 21(S_P_CLOSED.off, S_P_CLOSED.len)
+        _ = Call 22($hm_code)
+        _ = Call 21(S_P_RETRY.off, S_P_RETRY.len)
+        _ = Call 22($hm_rcnt)
+        _ = Call 21(S_SP.off, S_SP.len)
         $hm_hcl = CmpGt $hm_clen 0
         If $hm_hcl
           _ = SysWrite 1 30 0 $hm_clen
         End
-        _ = Call 19(S_NL.off, S_NL.len)
+        _ = Call 21(S_NL.off, S_NL.len)
         $hm_is3003 = CmpEq $hm_code 3003
         $hm_is1006 = CmpEq $hm_code 1006
         $hm_canr = MaskOr $hm_is3003 $hm_is1006
@@ -582,9 +749,9 @@ If $hm_m_ws
         If $hm_dor
           %reconn = Add %reconn 1
           $hm_rc2 = Call zcaws::connect()
-          _ = Call 19(S_P_CONN.off, S_P_CONN.len)
-          _ = Call 20($hm_rc2)
-          _ = Call 19(S_NL.off, S_NL.len)
+          _ = Call 21(S_P_CONN.off, S_P_CONN.len)
+          _ = Call 22($hm_rc2)
+          _ = Call 21(S_NL.off, S_NL.len)
           $hm_cf2 = CmpLt $hm_rc2 0
           If $hm_cf2
             Br 4
@@ -598,6 +765,13 @@ If $hm_m_ws
     End
   End
   _ = Call zcaws::disconnect(1000)
+  $hm_isn2 = CmpEq %is_since 1
+  If $hm_isn2
+    $hs_clc = Call zcaws::request_old_messages_since(0, 0, 0)
+    _ = Call 21(S_P_CLCALL.off, S_P_CLCALL.len)
+    _ = Call 22($hs_clc)
+    _ = Call 21(S_NL.off, S_NL.len)
+  End
   Return 0
 End
 
@@ -622,7 +796,7 @@ RegionStore i64x1 24 6 1
 # Mode: login_cookie
 $hm_sh_ck = Shl S_MODE_CK.off 32
 $hm_pk_ck = BitOr $hm_sh_ck S_MODE_CK.len
-$hm_is_ck = Call 21(4096, %m_len, $hm_pk_ck)
+$hm_is_ck = Call 23(4096, %m_len, $hm_pk_ck)
 $hm_m_ck = CmpEq $hm_is_ck 1
 If $hm_m_ck
   # Set imei & ua
@@ -658,7 +832,7 @@ If $hm_m_ck
   _ = Call zcactx::set_field(2, CTX_SCRATCH, S_TEST_UA.len)
   $hm_sh_nc = Shl S_ARG_NOCK.off 32
   $hm_pk_nc = BitOr $hm_sh_nc S_ARG_NOCK.len
-  $hm_is_nc = Call 21(12288, %a2_len, $hm_pk_nc)
+  $hm_is_nc = Call 23(12288, %a2_len, $hm_pk_nc)
   $hm_add_ck = CmpEq $hm_is_nc 0
   If $hm_add_ck
     %i = 0
@@ -697,28 +871,28 @@ If $hm_m_ck
     _ = Call zcactx::cookie_ingest_set_cookie($hm_csp, $hm_dsp)
   End
   %rc = Call zcaa::login_cookie(OUT_JSON_OFF)
-  _ = Call 19(S_P_LOGIN.off, S_P_LOGIN.len)
-  _ = Call 20(%rc)
-  _ = Call 19(S_SP.off, S_SP.len)
+  _ = Call 21(S_P_LOGIN.off, S_P_LOGIN.len)
+  _ = Call 22(%rc)
+  _ = Call 21(S_SP.off, S_SP.len)
   $hm_okl = CmpGt %rc 0
   If $hm_okl
     _ = SysWrite 1 28 OUT_JSON_OFF %rc
   End
-  _ = Call 19(S_NL.off, S_NL.len)
-  _ = Call 22()
+  _ = Call 21(S_NL.off, S_NL.len)
+  _ = Call 24()
   Return 0
 End
 
 # QR modes: qr_full, qr_expired_local, qr_abort
 %rc = Call zcaa::qr_start(OUT_JSON_OFF)
-_ = Call 19(S_P_START.off, S_P_START.len)
-_ = Call 20(%rc)
-_ = Call 19(S_SP.off, S_SP.len)
+_ = Call 21(S_P_START.off, S_P_START.len)
+_ = Call 22(%rc)
+_ = Call 21(S_SP.off, S_SP.len)
 $hm_sgt = CmpGt %rc 0
 If $hm_sgt
   _ = SysWrite 1 28 OUT_JSON_OFF %rc
 End
-_ = Call 19(S_NL.off, S_NL.len)
+_ = Call 21(S_NL.off, S_NL.len)
 $hm_serr = CmpLt %rc 1
 If $hm_serr
   Return 0
@@ -727,7 +901,7 @@ End
 # If qr_expired_local: rewind qr_start_ms to force local TTL expiry
 $hm_sh_qx = Shl S_MODE_QEX.off 32
 $hm_pk_qx = BitOr $hm_sh_qx S_MODE_QEX.len
-$hm_is_qx = Call 21(4096, %m_len, $hm_pk_qx)
+$hm_is_qx = Call 23(4096, %m_len, $hm_pk_qx)
 $hm_m_qx = CmpEq $hm_is_qx 1
 If $hm_m_qx
   RegionStore i64x1 29 14 1
@@ -739,7 +913,7 @@ End
 # If qr_abort: call zcaa::qr_abort()
 $hm_sh_qa = Shl S_MODE_QAB.off 32
 $hm_pk_qa = BitOr $hm_sh_qa S_MODE_QAB.len
-$hm_is_qa = Call 21(4096, %m_len, $hm_pk_qa)
+$hm_is_qa = Call 23(4096, %m_len, $hm_pk_qa)
 $hm_m_qa = CmpEq $hm_is_qa 1
 If $hm_m_qa
   _ = Call zcaa::qr_abort()
@@ -753,16 +927,16 @@ Block
     $hm_pd = MaskNot $hm_pl
     BrIf $hm_pd 1
     %rc = Call zcaa::qr_poll_step(5000, OUT_JSON_OFF)
-    _ = Call 19(S_P_POLL.off, S_P_POLL.len)
-    _ = Call 20(%rc)
-    _ = Call 19(S_SP.off, S_SP.len)
+    _ = Call 21(S_P_POLL.off, S_P_POLL.len)
+    _ = Call 22(%rc)
+    _ = Call 21(S_SP.off, S_SP.len)
     $hm_ioff = RegionLoad i64x1 29 2
     $hm_ilen = RegionLoad i64x1 29 3
     $hm_hi = CmpGt $hm_ilen 0
     If $hm_hi
       _ = SysWrite 1 28 $hm_ioff $hm_ilen
     End
-    _ = Call 19(S_NL.off, S_NL.len)
+    _ = Call 21(S_NL.off, S_NL.len)
     $hm_term1 = CmpLt %rc 0
     $hm_term2 = CmpEq %rc 4
     $hm_term = MaskOr $hm_term1 $hm_term2
@@ -773,7 +947,7 @@ Block
     Br 0
   End
 End
-_ = Call 22()
+_ = Call 24()
 End 0
 
 output $fn_main

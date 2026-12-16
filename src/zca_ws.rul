@@ -1,7 +1,8 @@
 # zca-rl M2: Real-Time Non-Blocking WSS Listener (100% Pure Rul v1.2)
 # Implements zcaws::init, zcaws::connect, zcaws::get_fd, zcaws::poll_step,
-# zcaws::request_old_messages, zcaws::request_old_reactions, zcaws::disconnect
-# matching docs/MODULE_ABI.md, zca-js v2.2.0, and zca-rs v0.1.0.
+# zcaws::request_old_messages, zcaws::request_old_reactions,
+# zcaws::request_old_messages_since, zcaws::request_old_reactions_since,
+# zcaws::disconnect matching docs/MODULE_ABI.md, zca-js v2.2.0, and zca-rs v0.1.0.
 cap NET|CLOCK|FFI|DIVERGE
 default fg=1 pol=simd
 
@@ -188,6 +189,8 @@ export func zcaws::poll_step 62
 export func zcaws::request_old_messages 63
 export func zcaws::request_old_reactions 64
 export func zcaws::disconnect 65
+export func zcaws::request_old_messages_since 68
+export func zcaws::request_old_reactions_since 69
 
 # ---- C ABI POSIX FFI Imports ----
 ffi 0 lib="libc.so.6" sym="getaddrinfo" params=ptr_nul,ptr_nul,ptr_ro,ptr_mut ret=i64 worker_safe=true
@@ -303,6 +306,10 @@ proof auto rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=66 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=67 lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_messages_since lo=3 hi=i64,i64,i64 witness=i64
+proof auto rule=func_sig target=zcaws::request_old_reactions_since lo=3 hi=i64,i64,i64 witness=i64
 
 # ---- Imported Function Region Effects ----
 func_region_effect func=base64::init slots=0,1 pre=owned post=owned
@@ -375,6 +382,10 @@ func_region_effect func=zcaws::poll_step slots=2..=8,15..=26 pre=owned post=owne
 func_region_effect func=zcaws::request_old_messages slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=zcaws::request_old_reactions slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=zcaws::disconnect slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=66 slots=25 pre=owned post=owned
+func_region_effect func=67 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages_since slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions_since slots=6..=8,16..=18,25,26 pre=owned post=owned
 
 # ---- Read-Only Constant Data Segment ----
 data seg 0 {
@@ -394,8 +405,13 @@ data seg 0 {
   S_PING_P1 = "{\"eventId\":"
   S_PING_P2 = "}"
   S_OLD_P1 = "{\"first\":true,\"lastId\":null,\"preIds\":[],\"req_id\":\""
+  S_OLD_PRE = "{\"first\":true,\"lastId\":"
+  S_NULL = "null"
+  S_OLD_MID = ",\"preIds\":[],\"req_id\":\""
   S_OLD_REQ_PFX = "req_"
   S_OLD_P2 = "\"}"
+  S_U00 = "\\u00"
+  S_HEX_LC = "0123456789abcdef"
   K_KEY = "key"
   K_DATA = "data"
   K_ENCRYPT = "encrypt"
@@ -2861,86 +2877,22 @@ End $f62_ev
 
 # ============================================================================
 # EXPORT func 63: zcaws::request_old_messages(thread_type, req_id_span) -> 0 | <0
-# thread_type: 0=User (cmd=510), !=0=Group (cmd=511), sub_cmd=1
+# thread_type: 0=User (cmd=510), !=0=Group (cmd=511), sub_cmd=1, lastId=null
 # ============================================================================
 Func zcaws::request_old_messages
 local %ttype = 0
 local %rspan = 1
-local %cmd = 2
-local %pos = 3
-local %roff = 4
-local %rlen = 5
-local %seq = 6
-local %jlen = 7
-$f63_conn = RegionLoad i64x1 26 WS_ST_CONNECTED
-$f63_nc = CmpEq $f63_conn 0
-If $f63_nc
-  Return ZCA_ERR_WS_CLOSED
-End
-%cmd = 510
-$f63_z = CmpEq %ttype 0
-$f63_grp = MaskNot $f63_z
-If $f63_grp
-  %cmd = 511
-End
-%pos = Call 46(S_OLD_P1.off, S_OLD_P1.len, W_OFF_EV_STAGE)
-%roff = ShrU %rspan 32
-%rlen = BitAnd %rspan MASK_32
-$f63_hr = CmpGt %rlen 0
-If $f63_hr
-  %pos = Call 47(%roff, %rlen, %pos)
-Else
-  %seq = RegionLoad i64x1 26 WS_ST_REQ_SEQ
-  %seq = Add %seq 1
-  RegionStore i64x1 26 WS_ST_REQ_SEQ %seq
-  %pos = Call 46(S_OLD_REQ_PFX.off, S_OLD_REQ_PFX.len, %pos)
-  %pos = Call 48(%seq, %pos)
-End
-%pos = Call 46(S_OLD_P2.off, S_OLD_P2.len, %pos)
-%jlen = Sub %pos W_OFF_EV_STAGE
-$f63_rc = Call 56(%cmd, 1, W_OFF_EV_STAGE, %jlen)
+$f63_rc = Call zcaws::request_old_messages_since(%ttype, 0, %rspan)
 End $f63_rc
 
 # ============================================================================
 # EXPORT func 64: zcaws::request_old_reactions(thread_type, req_id_span) -> 0 | <0
-# thread_type: 0=User (cmd=610), !=0=Group (cmd=611), sub_cmd=1
+# thread_type: 0=User (cmd=610), !=0=Group (cmd=611), sub_cmd=1, lastId=null
 # ============================================================================
 Func zcaws::request_old_reactions
 local %ttype = 0
 local %rspan = 1
-local %cmd = 2
-local %pos = 3
-local %roff = 4
-local %rlen = 5
-local %seq = 6
-local %jlen = 7
-$f64_conn = RegionLoad i64x1 26 WS_ST_CONNECTED
-$f64_nc = CmpEq $f64_conn 0
-If $f64_nc
-  Return ZCA_ERR_WS_CLOSED
-End
-%cmd = 610
-$f64_z = CmpEq %ttype 0
-$f64_grp = MaskNot $f64_z
-If $f64_grp
-  %cmd = 611
-End
-%pos = Call 46(S_OLD_P1.off, S_OLD_P1.len, W_OFF_EV_STAGE)
-%roff = ShrU %rspan 32
-%rlen = BitAnd %rspan MASK_32
-$f64_hr = CmpGt %rlen 0
-If $f64_hr
-  %pos = Call 47(%roff, %rlen, %pos)
-Else
-  %seq = RegionLoad i64x1 26 WS_ST_REQ_SEQ
-  %seq = Add %seq 1
-  RegionStore i64x1 26 WS_ST_REQ_SEQ %seq
-  %pos = Call 46(S_OLD_REQ_PFX.off, S_OLD_REQ_PFX.len, %pos)
-  %pos = Call 48(%seq, %pos)
-End
-%pos = Call 46(S_OLD_P2.off, S_OLD_P2.len, %pos)
-%jlen = Sub %pos W_OFF_EV_STAGE
-$f64_rc = Call 56(%cmd, 1, W_OFF_EV_STAGE, %jlen)
+$f64_rc = Call zcaws::request_old_reactions_since(%ttype, 0, %rspan)
 End $f64_rc
 
 # ============================================================================
@@ -2959,5 +2911,167 @@ If $f65_ss
 End
 _ = Call 54(%code, 1)
 End 0
+
+# ============================================================================
+# func 66: copy_ev_json_escaped(src_off, len, dst_off) -> new_dst_off
+# Copies zcaws.ev[src_off..+len) into zcaws.ev[dst_off..) escaping '"', '\\',
+# and control bytes (< 0x20) as \u00XX to prevent JSON injection.
+# ============================================================================
+Func 66
+local %soff = 0
+local %len = 1
+local %pos = 2
+local %i = 3
+%i = 0
+Block
+  Loop
+    $f66_lt = CmpLt %i %len
+    $f66_dn = MaskNot $f66_lt
+    BrIf $f66_dn 1
+    $f66_sp = Add %soff %i
+    $f66_b = RegionLoad u8x1 25 $f66_sp
+    $f66_ci = Cast $f66_b
+    $f66_iq = CmpEq $f66_ci 34
+    $f66_ib = CmpEq $f66_ci 92
+    $f66_es = MaskOr $f66_iq $f66_ib
+    If $f66_es
+      $f66_bs = Cast u8x1 92
+      RegionStore u8x1 25 %pos $f66_bs
+      %pos = Add %pos 1
+      RegionStore u8x1 25 %pos $f66_b
+      %pos = Add %pos 1
+    Else
+      $f66_ctl = CmpLt $f66_ci 32
+      If $f66_ctl
+        %pos = Call 46(S_U00.off, S_U00.len, %pos)
+        $f66_hi = ShrU $f66_ci 4
+        $f66_hio = Add S_HEX_LC.off $f66_hi
+        $f66_hb = ConstDataLoad u8x1 0 $f66_hio
+        RegionStore u8x1 25 %pos $f66_hb
+        %pos = Add %pos 1
+        $f66_lo = BitAnd $f66_ci 15
+        $f66_loo = Add S_HEX_LC.off $f66_lo
+        $f66_lb = ConstDataLoad u8x1 0 $f66_loo
+        RegionStore u8x1 25 %pos $f66_lb
+        %pos = Add %pos 1
+      Else
+        RegionStore u8x1 25 %pos $f66_b
+        %pos = Add %pos 1
+      End
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+End %pos
+
+# ============================================================================
+# func 67: send_old_request(cmd, last_id_span, req_id_span) -> 0 | <0
+# Builds {"first":true,"lastId":<null|"...">,"preIds":[],"req_id":"..."}
+# ============================================================================
+Func 67
+local %cmd = 0
+local %lspan = 1
+local %rspan = 2
+local %loff = 3
+local %llen = 4
+local %roff = 5
+local %rlen = 6
+local %pos = 7
+local %seq = 8
+local %jlen = 9
+$f67_conn = RegionLoad i64x1 26 WS_ST_CONNECTED
+$f67_nc = CmpEq $f67_conn 0
+If $f67_nc
+  Return ZCA_ERR_WS_CLOSED
+End
+%loff = ShrU %lspan 32
+%llen = BitAnd %lspan MASK_32
+$f67_hl = CmpGt %llen 0
+If $f67_hl
+  $f67_lbig = CmpGt %llen 4096
+  $f67_lend = Add %loff %llen
+  $f67_loob = CmpGt $f67_lend W_CALLER_LIMIT
+  $f67_lbad = MaskOr $f67_lbig $f67_loob
+  If $f67_lbad
+    Return ZCA_ERR_INVALID_ARG
+  End
+End
+%roff = ShrU %rspan 32
+%rlen = BitAnd %rspan MASK_32
+$f67_hr = CmpGt %rlen 0
+If $f67_hr
+  $f67_rbig = CmpGt %rlen 4096
+  $f67_rend = Add %roff %rlen
+  $f67_roob = CmpGt $f67_rend W_CALLER_LIMIT
+  $f67_rbad = MaskOr $f67_rbig $f67_roob
+  If $f67_rbad
+    Return ZCA_ERR_INVALID_ARG
+  End
+End
+%pos = Call 46(S_OLD_PRE.off, S_OLD_PRE.len, W_OFF_EV_STAGE)
+If $f67_hl
+  $f67_q1 = Cast u8x1 34
+  RegionStore u8x1 25 %pos $f67_q1
+  %pos = Add %pos 1
+  %pos = Call 66(%loff, %llen, %pos)
+  $f67_q2 = Cast u8x1 34
+  RegionStore u8x1 25 %pos $f67_q2
+  %pos = Add %pos 1
+Else
+  %pos = Call 46(S_NULL.off, S_NULL.len, %pos)
+End
+%pos = Call 46(S_OLD_MID.off, S_OLD_MID.len, %pos)
+If $f67_hr
+  %pos = Call 66(%roff, %rlen, %pos)
+Else
+  %seq = RegionLoad i64x1 26 WS_ST_REQ_SEQ
+  %seq = Add %seq 1
+  RegionStore i64x1 26 WS_ST_REQ_SEQ %seq
+  %pos = Call 46(S_OLD_REQ_PFX.off, S_OLD_REQ_PFX.len, %pos)
+  %pos = Call 48(%seq, %pos)
+End
+%pos = Call 46(S_OLD_P2.off, S_OLD_P2.len, %pos)
+%jlen = Sub %pos W_OFF_EV_STAGE
+$f67_rc = Call 56(%cmd, 1, W_OFF_EV_STAGE, %jlen)
+End $f67_rc
+
+# ============================================================================
+# EXPORT func 68: zcaws::request_old_messages_since(thread_type, last_msg_id_span, req_id_span) -> 0 | <0
+# thread_type: 0=User (cmd=510), !=0=Group (cmd=511), sub_cmd=1
+# last_msg_id_span & req_id_span: packed (off << 32) | len in zcaws.ev[0..W_CALLER_LIMIT)
+# ============================================================================
+Func zcaws::request_old_messages_since
+local %ttype = 0
+local %lspan = 1
+local %rspan = 2
+local %cmd = 3
+%cmd = 510
+$f68_z = CmpEq %ttype 0
+$f68_grp = MaskNot $f68_z
+If $f68_grp
+  %cmd = 511
+End
+$f68_rc = Call 67(%cmd, %lspan, %rspan)
+End $f68_rc
+
+# ============================================================================
+# EXPORT func 69: zcaws::request_old_reactions_since(thread_type, last_msg_id_span, req_id_span) -> 0 | <0
+# thread_type: 0=User (cmd=610), !=0=Group (cmd=611), sub_cmd=1
+# last_msg_id_span & req_id_span: packed (off << 32) | len in zcaws.ev[0..W_CALLER_LIMIT)
+# ============================================================================
+Func zcaws::request_old_reactions_since
+local %ttype = 0
+local %lspan = 1
+local %rspan = 2
+local %cmd = 3
+%cmd = 610
+$f69_z = CmpEq %ttype 0
+$f69_grp = MaskNot $f69_z
+If $f69_grp
+  %cmd = 611
+End
+$f69_rc = Call 67(%cmd, %lspan, %rspan)
+End $f69_rc
 
 output $fn_ws_init

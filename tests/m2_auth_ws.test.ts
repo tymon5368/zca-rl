@@ -822,4 +822,144 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
       tlsSrv.stop(true);
     }
   });
+
+  test("request_old_messages_since & request_old_reactions_since: lastId null and non-null with JSON escaping for cmds 510, 511, 610, 611", async () => {
+    const cipherKeyBytes = randomBytes(32);
+    const cipherKeyB64 = cipherKeyBytes.toString("base64");
+    const receivedFrames: Array<{ version: number; cmd: number; subCmd: number; json: any }> = [];
+
+    const srv = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(req, s) {
+        if (s.upgrade(req)) return undefined as any;
+        return new Response("upgrade required", { status: 426 });
+      },
+      websocket: {
+        open(ws) {
+          ws.send(encodeZaloFrame(1, 1, 1, { key: cipherKeyB64 }));
+        },
+        message(ws, msg) {
+          if (msg instanceof Uint8Array || Buffer.isBuffer(msg)) {
+            const f = decodeZaloFrame(Buffer.from(msg));
+            if (f.cmd === 2 && f.subCmd === 1) return; // ignore heartbeat ping
+            receivedFrames.push(f);
+            if (f.cmd === 510 && f.json.lastId === "100500") {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  510,
+                  1,
+                  makeEncryptedWsPayload(2, cipherKeyBytes, {
+                    data: { msgs: [{ msgId: "100501", content: "since_u_ok" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 511 && typeof f.json.lastId === "string") {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  511,
+                  1,
+                  makeEncryptedWsPayload(2, cipherKeyBytes, {
+                    data: { groupMsgs: [{ msgId: "200501", content: "since_g_ok" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 610 && f.json.lastId === "react_u_42") {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  610,
+                  1,
+                  makeEncryptedWsPayload(2, cipherKeyBytes, {
+                    data: { reacts: [{ msgId: "100501", rIcon: "/-heart" }] },
+                  }),
+                ),
+              );
+            } else if (f.cmd === 611 && f.json.lastId === "react_g_77") {
+              ws.send(
+                encodeZaloFrame(
+                  1,
+                  611,
+                  1,
+                  makeEncryptedWsPayload(2, cipherKeyBytes, {
+                    data: { reactGroups: [{ msgId: "200501", rIcon: "/-strong" }] },
+                  }),
+                ),
+              );
+              setTimeout(() => ws.close(1000, "since_done"), 20);
+            }
+          }
+        },
+      },
+    });
+
+    try {
+      const res = await runHarness(["ws_old_since", `ws://127.0.0.1:${srv.port}/ws`]);
+      expect(res.status).toBe(0);
+
+      // Verify all 8 frames (4 with lastId: null, 4 with explicit lastId) across cmds 510, 511, 610, 611
+      const findFrame = (cmd: number, lastId: string | null) =>
+        receivedFrames.find((f) => f.version === 1 && f.cmd === cmd && f.subCmd === 1 && f.json.lastId === lastId);
+
+      // 1..4: lastId === null
+      for (const [cmd, idx] of [
+        [510, 1],
+        [511, 2],
+        [610, 3],
+        [611, 4],
+      ] as const) {
+        const f = findFrame(cmd, null);
+        expect(f).toBeTruthy();
+        expect(f!.json).toEqual({
+          first: true,
+          lastId: null,
+          preIds: [],
+          req_id: `req_${idx}`,
+        });
+      }
+
+      // 5..8: explicit lastId (including JSON escaping for quotes, backslash, newline)
+      expect(findFrame(510, "100500")?.json).toEqual({
+        first: true,
+        lastId: "100500",
+        preIds: [],
+        req_id: "req_u_msg",
+      });
+      expect(findFrame(511, 'grp"cur\\9\n')?.json).toEqual({
+        first: true,
+        lastId: 'grp"cur\\9\n',
+        preIds: [],
+        req_id: "req_g_msg",
+      });
+      expect(findFrame(610, "react_u_42")?.json).toEqual({
+        first: true,
+        lastId: "react_u_42",
+        preIds: [],
+        req_id: "req_u_rx",
+      });
+      expect(findFrame(611, "react_g_77")?.json).toEqual({
+        first: true,
+        lastId: "react_g_77",
+        preIds: [],
+        req_id: "req_g_rx",
+      });
+
+      // Verify decrypted responses & error codes
+      const events = res.stdout
+        .split("\n")
+        .filter((l) => l.startsWith("EV "))
+        .map((l) => JSON.parse(l.slice(3)));
+      expect(events.some((e) => e.type === "old_messages" && e.cmd === 510 && e.data.msgs?.[0]?.msgId === "100501")).toBe(true);
+      expect(events.some((e) => e.type === "old_messages" && e.cmd === 511 && e.data.groupMsgs?.[0]?.msgId === "200501")).toBe(true);
+      expect(events.some((e) => e.type === "old_reactions" && e.cmd === 610 && e.data.reacts?.[0]?.rIcon === "/-heart")).toBe(true);
+      expect(events.some((e) => e.type === "old_reactions" && e.cmd === 611 && e.data.reactGroups?.[0]?.rIcon === "/-strong")).toBe(true);
+
+      expect(res.stdout).toContain("BAD_ARG rc=-1");
+      expect(res.stdout).toContain("CLOSED_CALL rc=-14");
+    } finally {
+      srv.stop(true);
+    }
+  });
 });

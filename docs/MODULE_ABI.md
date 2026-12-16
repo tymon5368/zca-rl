@@ -128,8 +128,10 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rul` files using `Plain
   - `zcaws::connect() -> sock_fd | <0`
   - `zcaws::get_fd() -> sock_fd`
   - `zcaws::poll_step(timeout_ms, out_off) -> ev_json_len | 0 | <0` (`>0` event JSON written to `zcaws.ev[out_off..]`, `0` idle/heartbeat ok, `<0` closed/error with `zcaws.state[4]` close code)
-  - `zcaws::request_old_messages(thread_type, req_id_span) -> 0 | <0`
-  - `zcaws::request_old_reactions(thread_type, req_id_span) -> 0 | <0`
+  - `zcaws::request_old_messages(thread_type, req_id_span) -> 0 | <0` (equivalent to `request_old_messages_since(thread_type, 0, req_id_span)` with `"lastId":null`; `thread_type`: `0=User` `cmd=510`, `!=0=Group` `cmd=511`, `sub_cmd=1`)
+  - `zcaws::request_old_reactions(thread_type, req_id_span) -> 0 | <0` (equivalent to `request_old_reactions_since(thread_type, 0, req_id_span)` with `"lastId":null`; `thread_type`: `0=User` `cmd=610`, `!=0=Group` `cmd=611`, `sub_cmd=1`)
+  - `zcaws::request_old_messages_since(thread_type, last_msg_id_span, req_id_span) -> 0 | <0` (`last_msg_id_span` and `req_id_span` are packed `(off << 32) | len` in `zcaws.ev[0..12582912)`; `len == 0` serializes `"lastId":null` / auto `req_<seq>`; `len > 0` serializes JSON-escaped strings up to 4096 bytes; returns `-1` on out-of-bounds span or `-14` when disconnected)
+  - `zcaws::request_old_reactions_since(thread_type, last_msg_id_span, req_id_span) -> 0 | <0` (same ABI & JSON escaping as `request_old_messages_since` for `cmd=610` User / `cmd=611` Group, `sub_cmd=1`)
   - `zcaws::disconnect(close_code) -> 0`
 
 ### 3.6 `src/zca_apis.rul` (`cap NET|FS_READ|CLOCK|FFI|DIVERGE`)
