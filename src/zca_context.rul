@@ -4,6 +4,9 @@
 # Exported Regions:
 #   zcactx.buf (u8:plain,  0..524288)  [393216..524288) reserved caller I/O scratch
 #   zcactx.idx (i64:plain, 0..2048)    [0]=zpw_ver,[1]=zpw_type,[2]=logged_in,[3]=cookie_count,[4]=ws_count,[5]=ws_cursor,[6]=tls_insecure_loopback
+#     RS #420: [7]=zpw_sek candidate slot k (0 = most specific cookie; zcaa retries k+1 on error_code 102),
+#              [8]=transient 'Set-Cookie deletes cookie' flag (Max-Age<=0 / Expires in the past),
+#              [9]=number of zpw_sek cookies that matched the LAST cookie_build_header call.
 cap FFI|DIVERGE
 default fg=1 pol=simd
 
@@ -42,6 +45,9 @@ data seg 0 {
   K_JSON_DOM = hex "222c22646f6d61696e223a22"
   K_JSON_PATH = hex "222c2270617468223a22"
   K_JSON_END = hex "227d"
+  K_SEK = hex "7a70775f73656b"
+  K_MAXAGE = hex "6d61782d616765"
+  K_EXPIRES = hex "65787069726573"
   HEX_LO = hex "30313233343536373839616263646566"
   K_SVC_TBL = hex "0463686174010567726f7570020b67726f75705f626f617264030a67726f75705f706f6c6c0406667269656e64050c667269656e645f626f617264060466696c650707737469636b6572080770726f66696c650907636174616c6f670a0872656d696e6465720b0a6175746f5f7265706c790c0d717569636b5f6d6573736167650d056c6162656c0e057a696d73670f096c6f67696e5f7770611000"
 }
@@ -82,58 +88,64 @@ proof 34 rule=func_sig target=30 lo=3 hi=i64,i64,i64 witness=i64
 proof 35 rule=func_sig target=31 lo=1 hi=i64 witness=i64
 proof 36 rule=func_sig target=32 lo=2 hi=i64,i64 witness=i64
 proof 37 rule=func_sig target=33 lo=1 hi=i64 witness=i64
-proof 38 rule=func_region_effect func=0 slot=none pre=owned post=owned
-proof 39 rule=func_region_effect func=1 slot=none pre=owned post=owned
-proof 40 rule=func_region_effect func=2 slot=none pre=owned post=owned
-proof 41 rule=func_region_effect func=3 slot=none pre=owned post=owned
-proof 42 rule=func_region_effect func=4 slot=0 pre=owned post=owned
-proof 43 rule=func_region_effect func=5 slot=0 pre=owned post=owned
-proof 44 rule=func_region_effect func=6 slot=0 pre=owned post=owned
-proof 45 rule=func_region_effect func=7 slot=0 pre=owned post=owned
-proof 46 rule=func_region_effect func=8 slot=0 pre=owned post=owned
-proof 47 rule=func_region_effect func=9 slot=none pre=owned post=owned
-proof 48 rule=func_region_effect func=10 slot=0 pre=owned post=owned
-proof 49 rule=func_region_effect func=10 slot=1 pre=owned post=owned
-proof 50 rule=func_region_effect func=11 slot=0 pre=owned post=owned
-proof 51 rule=func_region_effect func=11 slot=1 pre=owned post=owned
-proof 52 rule=func_region_effect func=12 slot=0 pre=owned post=owned
-proof 53 rule=func_region_effect func=12 slot=1 pre=owned post=owned
-proof 54 rule=func_region_effect func=13 slot=0 pre=owned post=owned
-proof 55 rule=func_region_effect func=14 slot=0 pre=owned post=owned
-proof 56 rule=func_region_effect func=15 slot=0 pre=owned post=owned
-proof 57 rule=func_region_effect func=16 slot=0 pre=owned post=owned
-proof 58 rule=func_region_effect func=17 slot=0 pre=owned post=owned
-proof 59 rule=func_region_effect func=18 slot=0 pre=owned post=owned
-proof 60 rule=func_region_effect func=18 slot=1 pre=owned post=owned
-proof 61 rule=func_region_effect func=19 slot=0 pre=owned post=owned
-proof 62 rule=func_region_effect func=19 slot=1 pre=owned post=owned
-proof 63 rule=func_region_effect func=20 slot=0 pre=owned post=owned
-proof 64 rule=func_region_effect func=21 slot=0 pre=owned post=owned
-proof 65 rule=func_region_effect func=21 slot=1 pre=owned post=owned
-proof 66 rule=func_region_effect func=22 slot=0 pre=owned post=owned
-proof 67 rule=func_region_effect func=22 slot=1 pre=owned post=owned
-proof 68 rule=func_region_effect func=23 slot=0 pre=owned post=owned
-proof 69 rule=func_region_effect func=23 slot=1 pre=owned post=owned
-proof 70 rule=func_region_effect func=24 slot=0 pre=owned post=owned
-proof 71 rule=func_region_effect func=24 slot=1 pre=owned post=owned
-proof 72 rule=func_region_effect func=25 slot=0 pre=owned post=owned
-proof 73 rule=func_region_effect func=25 slot=1 pre=owned post=owned
-proof 74 rule=func_region_effect func=26 slot=0 pre=owned post=owned
-proof 75 rule=func_region_effect func=26 slot=1 pre=owned post=owned
-proof 76 rule=func_region_effect func=27 slot=0 pre=owned post=owned
-proof 77 rule=func_region_effect func=27 slot=1 pre=owned post=owned
-proof 78 rule=func_region_effect func=28 slot=0 pre=owned post=owned
-proof 79 rule=func_region_effect func=28 slot=1 pre=owned post=owned
-proof 80 rule=func_region_effect func=29 slot=0 pre=owned post=owned
-proof 81 rule=func_region_effect func=29 slot=1 pre=owned post=owned
-proof 82 rule=func_region_effect func=30 slot=0 pre=owned post=owned
-proof 83 rule=func_region_effect func=30 slot=1 pre=owned post=owned
-proof 84 rule=func_region_effect func=31 slot=0 pre=owned post=owned
-proof 85 rule=func_region_effect func=31 slot=1 pre=owned post=owned
-proof 86 rule=func_region_effect func=32 slot=0 pre=owned post=owned
-proof 87 rule=func_region_effect func=32 slot=1 pre=owned post=owned
-proof 88 rule=func_region_effect func=33 slot=0 pre=owned post=owned
-proof 89 rule=func_region_effect func=33 slot=1 pre=owned post=owned
+proof 38 rule=func_sig target=34 lo=3 hi=i64,i64,i64 witness=i64
+proof 39 rule=func_sig target=35 lo=3 hi=i64,i64,i64 witness=i64
+proof 40 rule=func_region_effect func=0 slot=none pre=owned post=owned
+proof 41 rule=func_region_effect func=1 slot=none pre=owned post=owned
+proof 42 rule=func_region_effect func=2 slot=none pre=owned post=owned
+proof 43 rule=func_region_effect func=3 slot=none pre=owned post=owned
+proof 44 rule=func_region_effect func=4 slot=0 pre=owned post=owned
+proof 45 rule=func_region_effect func=5 slot=0 pre=owned post=owned
+proof 46 rule=func_region_effect func=6 slot=0 pre=owned post=owned
+proof 47 rule=func_region_effect func=7 slot=0 pre=owned post=owned
+proof 48 rule=func_region_effect func=8 slot=0 pre=owned post=owned
+proof 49 rule=func_region_effect func=9 slot=none pre=owned post=owned
+proof 50 rule=func_region_effect func=10 slot=0 pre=owned post=owned
+proof 51 rule=func_region_effect func=10 slot=1 pre=owned post=owned
+proof 52 rule=func_region_effect func=11 slot=0 pre=owned post=owned
+proof 53 rule=func_region_effect func=11 slot=1 pre=owned post=owned
+proof 54 rule=func_region_effect func=12 slot=0 pre=owned post=owned
+proof 55 rule=func_region_effect func=12 slot=1 pre=owned post=owned
+proof 56 rule=func_region_effect func=13 slot=0 pre=owned post=owned
+proof 57 rule=func_region_effect func=14 slot=0 pre=owned post=owned
+proof 58 rule=func_region_effect func=15 slot=0 pre=owned post=owned
+proof 59 rule=func_region_effect func=16 slot=0 pre=owned post=owned
+proof 60 rule=func_region_effect func=17 slot=0 pre=owned post=owned
+proof 61 rule=func_region_effect func=18 slot=0 pre=owned post=owned
+proof 62 rule=func_region_effect func=18 slot=1 pre=owned post=owned
+proof 63 rule=func_region_effect func=19 slot=0 pre=owned post=owned
+proof 64 rule=func_region_effect func=19 slot=1 pre=owned post=owned
+proof 65 rule=func_region_effect func=20 slot=0 pre=owned post=owned
+proof 66 rule=func_region_effect func=21 slot=0 pre=owned post=owned
+proof 67 rule=func_region_effect func=21 slot=1 pre=owned post=owned
+proof 68 rule=func_region_effect func=22 slot=0 pre=owned post=owned
+proof 69 rule=func_region_effect func=22 slot=1 pre=owned post=owned
+proof 70 rule=func_region_effect func=23 slot=0 pre=owned post=owned
+proof 71 rule=func_region_effect func=23 slot=1 pre=owned post=owned
+proof 72 rule=func_region_effect func=24 slot=0 pre=owned post=owned
+proof 73 rule=func_region_effect func=24 slot=1 pre=owned post=owned
+proof 74 rule=func_region_effect func=25 slot=0 pre=owned post=owned
+proof 75 rule=func_region_effect func=25 slot=1 pre=owned post=owned
+proof 76 rule=func_region_effect func=26 slot=0 pre=owned post=owned
+proof 77 rule=func_region_effect func=26 slot=1 pre=owned post=owned
+proof 78 rule=func_region_effect func=27 slot=0 pre=owned post=owned
+proof 79 rule=func_region_effect func=27 slot=1 pre=owned post=owned
+proof 80 rule=func_region_effect func=28 slot=0 pre=owned post=owned
+proof 81 rule=func_region_effect func=28 slot=1 pre=owned post=owned
+proof 82 rule=func_region_effect func=29 slot=0 pre=owned post=owned
+proof 83 rule=func_region_effect func=29 slot=1 pre=owned post=owned
+proof 84 rule=func_region_effect func=30 slot=0 pre=owned post=owned
+proof 85 rule=func_region_effect func=30 slot=1 pre=owned post=owned
+proof 86 rule=func_region_effect func=31 slot=0 pre=owned post=owned
+proof 87 rule=func_region_effect func=31 slot=1 pre=owned post=owned
+proof 88 rule=func_region_effect func=32 slot=0 pre=owned post=owned
+proof 89 rule=func_region_effect func=32 slot=1 pre=owned post=owned
+proof 90 rule=func_region_effect func=33 slot=0 pre=owned post=owned
+proof 91 rule=func_region_effect func=33 slot=1 pre=owned post=owned
+proof 92 rule=func_region_effect func=34 slot=0 pre=owned post=owned
+proof 93 rule=func_region_effect func=34 slot=1 pre=owned post=owned
+proof 94 rule=func_region_effect func=35 slot=0 pre=owned post=owned
+proof 95 rule=func_region_effect func=35 slot=1 pre=owned post=owned
 
 # func 0: _lower(i64) -> i64
 $fn_0 = Func 0
@@ -436,6 +448,11 @@ local %nlen = 0
 local %vlen = 1
 local %dlen = 2
 local %plen = 3
+# RS #420: transient 'delete' flag set by _parse_one_set_cookie (always consumed here)
+local %exp = 8
+$f11_ex0 = RegionLoad i64x1 1 8
+%exp = $f11_ex0
+_ = RegionStore i64x1 1 8 0
 $f11_w1 = RegionLoad i64x1 1 636
 %nlen = $f11_w1
 $f11_w2 = RegionLoad i64x1 1 637
@@ -543,6 +560,75 @@ $f11_eq55 = CmpEq $f11_cr52 1
 $f11_ma56 = MaskAnd $f11_eq54 $f11_eq55
 $f11_ma57 = MaskAnd $f11_eq53 $f11_ma56
 If $f11_ma57
+$f11_isx = CmpEq %exp 1
+If $f11_isx
+# RS #420: expired / Max-Age<=0 Set-Cookie => evict the (name, domain, path) entry (RFC 6265 5.3 step 11)
+local %k = 9
+%k = %i
+Block
+Loop proof=0
+$f11_xk1 = Sub %cnt 1
+$f11_xlt = CmpLt %k $f11_xk1
+$f11_xnm = MaskNot $f11_xlt
+BrIf $f11_xnm 1
+$f11_xn = Add %k 1
+$f11_xsrc = Mul $f11_xn 2496
+$f11_xsrc2 = Add 73728 $f11_xsrc
+$f11_xdst = Mul %k 2496
+$f11_xdst2 = Add 73728 $f11_xdst
+_ = Call 4($f11_xsrc2, $f11_xdst2, 2496)
+$f11_xi1 = Shl $f11_xn 2
+$f11_xi2 = Add 128 $f11_xi1
+$f11_xo1 = Shl %k 2
+$f11_xo2 = Add 128 $f11_xo1
+$f11_xw0 = RegionLoad i64x1 1 $f11_xi2
+_ = RegionStore i64x1 1 $f11_xo2 $f11_xw0
+$f11_xi3 = Add $f11_xi2 1
+$f11_xo3 = Add $f11_xo2 1
+$f11_xw1 = RegionLoad i64x1 1 $f11_xi3
+_ = RegionStore i64x1 1 $f11_xo3 $f11_xw1
+$f11_xi4 = Add $f11_xi2 2
+$f11_xo4 = Add $f11_xo2 2
+$f11_xw2 = RegionLoad i64x1 1 $f11_xi4
+_ = RegionStore i64x1 1 $f11_xo4 $f11_xw2
+$f11_xi5 = Add $f11_xi2 3
+$f11_xo5 = Add $f11_xo2 3
+$f11_xw3 = RegionLoad i64x1 1 $f11_xi5
+_ = RegionStore i64x1 1 $f11_xo5 $f11_xw3
+%k = Add %k 1
+Br 0
+End
+End
+# clear the now-unused last slot (lengths + payload), then shrink the jar
+$f11_xl1 = Sub %cnt 1
+$f11_xl2 = Shl $f11_xl1 2
+$f11_xl3 = Add 128 $f11_xl2
+_ = RegionStore i64x1 1 $f11_xl3 0
+$f11_xl4 = Add $f11_xl3 1
+_ = RegionStore i64x1 1 $f11_xl4 0
+$f11_xl5 = Add $f11_xl3 2
+_ = RegionStore i64x1 1 $f11_xl5 0
+$f11_xl6 = Add $f11_xl3 3
+_ = RegionStore i64x1 1 $f11_xl6 0
+local %zk = 10
+%zk = 0
+$f11_xzb = Mul $f11_xl1 2496
+$f11_xzb2 = Add 73728 $f11_xzb
+Block
+Loop proof=0
+$f11_xzl = CmpLt %zk 2496
+$f11_xzn = MaskNot $f11_xzl
+BrIf $f11_xzn 1
+$f11_xzp = Add $f11_xzb2 %zk
+$f11_xzv = Cast u8x1 0
+_ = RegionStore u8x1 0 $f11_xzp $f11_xzv
+%zk = Add %zk 1
+Br 0
+End
+End
+_ = RegionStore i64x1 1 3 $f11_xl1
+Return 1
+End
 $f11_t58 = Add $f11_t35 256
 _ = Call 4(390976, $f11_t58, %vlen)
 $f11_t59 = Add $f11_t37 1
@@ -553,6 +639,11 @@ End
 %i = Add %i 1
 Br 0
 End
+End
+# RS #420: deleting a cookie we never stored is a no-op (never insert an expired cookie)
+$f11_xe = CmpEq %exp 1
+If $f11_xe
+Return 0
 End
 $f11_ge60 = CmpGt %cnt 126
 If $f11_ge60
@@ -590,6 +681,7 @@ $f12_t1 = Add %soff %slen
 local %p = 4
 local %semi = 5
 local %eqp = 6
+_ = RegionStore i64x1 1 8 0
 %p = %soff
 %semi = $f12_t1
 %eqp = -1
@@ -837,6 +929,121 @@ $f12_ma93 = MaskAnd $f12_gt91 $f12_le92
 If $f12_ma93
 _ = Call 4(%avs, 392768, $f12_t83)
 _ = RegionStore i64x1 1 639 $f12_t83
+End
+End
+End
+# RS #420: Max-Age<=0 => cookie deleted (RFC 6265 5.2.2)
+$f12_cma = Call 7(%ks, $f12_t82, K_MAXAGE.off, K_MAXAGE.len)
+$f12_cmae = CmpEq $f12_cma 1
+If $f12_cmae
+local %mp = 20
+local %mneg = 21
+local %mnz = 22
+local %mdg = 23
+%mp = %avs
+%mneg = 0
+%mnz = 0
+%mdg = 0
+$f12_mgt = CmpLt %mp %ave
+If $f12_mgt
+$f12_mb0 = RegionLoad u8x1 0 %mp
+$f12_mbi0 = Cast $f12_mb0
+$f12_mm = CmpEq $f12_mbi0 45
+If $f12_mm
+%mneg = 1
+%mp = Add %mp 1
+End
+End
+Block
+Loop proof=0
+$f12_mlt = CmpLt %mp %ave
+$f12_mnm = MaskNot $f12_mlt
+BrIf $f12_mnm 1
+$f12_mb = RegionLoad u8x1 0 %mp
+$f12_mbi = Cast $f12_mb
+$f12_mge = CmpGt $f12_mbi 47
+$f12_mle = CmpLt $f12_mbi 58
+$f12_mdig = MaskAnd $f12_mge $f12_mle
+$f12_mnd = MaskNot $f12_mdig
+BrIf $f12_mnd 1
+%mdg = Add %mdg 1
+$f12_mnzc = CmpGt $f12_mbi 48
+If $f12_mnzc
+%mnz = 1
+End
+%mp = Add %mp 1
+Br 0
+End
+End
+$f12_mhas = CmpGt %mdg 0
+$f12_mz = CmpEq %mnz 0
+$f12_mnegm = CmpEq %mneg 1
+$f12_mdel1 = MaskOr $f12_mnegm $f12_mz
+$f12_mdel = MaskAnd $f12_mhas $f12_mdel1
+If $f12_mdel
+_ = RegionStore i64x1 1 8 1
+End
+End
+# RS #420: Expires in the past (a 4-digit year <= 2024; no clock in this module) => cookie deleted
+$f12_cex = Call 7(%ks, $f12_t82, K_EXPIRES.off, K_EXPIRES.len)
+$f12_cexe = CmpEq $f12_cex 1
+If $f12_cexe
+local %ey = 24
+local %erun = 25
+local %ep = 26
+local %efound = 27
+%ey = 0
+%erun = 0
+%efound = 0
+%ep = %avs
+Block
+Loop proof=0
+$f12_elt = CmpLt %ep %ave
+$f12_enm = MaskNot $f12_elt
+BrIf $f12_enm 1
+$f12_eb = RegionLoad u8x1 0 %ep
+$f12_ebi = Cast $f12_eb
+$f12_ege = CmpGt $f12_ebi 47
+$f12_ele = CmpLt $f12_ebi 58
+$f12_edig = MaskAnd $f12_ege $f12_ele
+If $f12_edig
+%erun = Add %erun 1
+$f12_ey10 = Mul %ey 10
+$f12_ed = Sub $f12_ebi 48
+%ey = Add $f12_ey10 $f12_ed
+$f12_e4 = CmpEq %erun 4
+If $f12_e4
+local %nxd = 28
+%nxd = 0
+$f12_en1 = Add %ep 1
+$f12_enl = CmpLt $f12_en1 %ave
+If $f12_enl
+$f12_enb = RegionLoad u8x1 0 $f12_en1
+$f12_enbi = Cast $f12_enb
+$f12_enge = CmpGt $f12_enbi 47
+$f12_enle = CmpLt $f12_enbi 58
+$f12_enx = MaskAnd $f12_enge $f12_enle
+If $f12_enx
+%nxd = 1
+End
+End
+$f12_enz = CmpEq %nxd 0
+$f12_enf = CmpEq %efound 0
+$f12_enok = MaskAnd $f12_enz $f12_enf
+If $f12_enok
+%efound = 1
+$f12_eold = CmpLt %ey 2025
+If $f12_eold
+_ = RegionStore i64x1 1 8 1
+End
+End
+End
+Else
+%erun = 0
+%ey = 0
+End
+%ep = Add %ep 1
+Br 0
 End
 End
 End
@@ -2334,6 +2541,10 @@ $f29_t45 = Sub %o %doff
 End $f29_t45
 
 # func 30: zcactx::cookie_build_header(i64, i64, i64) -> i64
+# RS #420: RFC 6265 5.4 ordering + v3 `login_cookie_candidates`: for every cookie NAME that matches the request
+# host/path only ONE value is sent: the most specific one (longer domain > longer path > newer index).
+# For `zpw_sek` the candidate slot zcactx.idx[7] (k) picks the k-th best candidate (0 = best) so the caller can
+# retry after Zalo answers error_code 102. idx[9] receives the number of matching zpw_sek cookies.
 $fn_30 = Func 30
 local %hspan = 0
 local %pspan = 1
@@ -2364,6 +2575,11 @@ local %first = 8
 %first = 1
 $f30_w10 = RegionLoad i64x1 1 3
 local %i = 9
+local %sekn = 10
+local %want = 11
+local %is_sek = 12
+local %better = 13
+%sekn = 0
 %i = 0
 Block
 Loop proof=0
@@ -2377,62 +2593,21 @@ $f30_t16 = Add 128 $f30_t15
 $f30_w17 = RegionLoad i64x1 1 $f30_t16
 $f30_t18 = Add $f30_t16 1
 $f30_w19 = RegionLoad i64x1 1 $f30_t18
-$f30_t20 = Add $f30_t16 2
-$f30_w21 = RegionLoad i64x1 1 $f30_t20
-$f30_t22 = Add $f30_t16 3
-$f30_w23 = RegionLoad i64x1 1 $f30_t22
-local %dmatch = 10
-%dmatch = 0
-$f30_eq24 = CmpEq %hlen $f30_w21
-If $f30_eq24
-$f30_t25 = Add $f30_t14 1792
-$f30_cr26 = Call 6(%hoff, $f30_t25, $f30_w21, 1)
-%dmatch = $f30_cr26
-Else
-$f30_gt27 = CmpGt %hlen $f30_w21
-If $f30_gt27
-$f30_t28 = Sub %hlen $f30_w21
-$f30_t29 = Sub $f30_t28 1
-$f30_t30 = Add %hoff $f30_t29
-$f30_b31 = RegionLoad u8x1 0 $f30_t30
-$f30_bi32 = Cast $f30_b31
-$f30_eq33 = CmpEq $f30_bi32 46
-If $f30_eq33
-$f30_t34 = Sub %hlen $f30_w21
-$f30_t35 = Add %hoff $f30_t34
-$f30_t36 = Add $f30_t14 1792
-$f30_cr37 = Call 6($f30_t35, $f30_t36, $f30_w21, 1)
-%dmatch = $f30_cr37
-End
-End
-End
-local %pmatch = 11
-%pmatch = 0
-$f30_eq38 = CmpEq %plen 0
-If $f30_eq38
-$f30_eq39 = CmpEq $f30_w23 1
-$f30_t40 = Add $f30_t14 2048
-$f30_b41 = RegionLoad u8x1 0 $f30_t40
-$f30_bi42 = Cast $f30_b41
-$f30_eq43 = CmpEq $f30_bi42 47
-$f30_ma44 = MaskAnd $f30_eq39 $f30_eq43
-If $f30_ma44
-%pmatch = 1
-End
-Else
-$f30_lt45 = CmpLt %plen $f30_w23
-$f30_nm46 = MaskNot $f30_lt45
-If $f30_nm46
-$f30_t47 = Add $f30_t14 2048
-$f30_cr48 = Call 6(%poff, $f30_t47, $f30_w23, 0)
-%pmatch = $f30_cr48
-End
-End
-$f30_eq49 = CmpEq %dmatch 1
-$f30_eq50 = CmpEq %pmatch 1
-$f30_ma51 = MaskAnd $f30_eq49 $f30_eq50
+$f30_cm = Call 34(%i, %hspan, %pspan)
+$f30_ma51 = CmpEq $f30_cm 1
 If $f30_ma51
-local %sep = 12
+%want = 0
+%is_sek = Call 8($f30_t14, $f30_w17, K_SEK.off, K_SEK.len)
+$f30_iss = CmpEq %is_sek 1
+If $f30_iss
+$f30_k = RegionLoad i64x1 1 7
+%want = $f30_k
+%sekn = Add %sekn 1
+End
+%better = Call 35(%i, %hspan, %pspan)
+$f30_pick = CmpEq %better %want
+If $f30_pick
+local %sep = 14
 %sep = 0
 $f30_eq52 = CmpEq %first 0
 If $f30_eq52
@@ -2465,10 +2640,12 @@ _ = Call 4($f30_t63, %o, $f30_w19)
 %o = Add %o $f30_w19
 %first = 0
 End
+End
 %i = Add %i 1
 Br 0
 End
 End
+_ = RegionStore i64x1 1 9 %sekn
 $f30_t64 = Sub %o %doff
 End $f30_t64
 
@@ -2671,3 +2848,154 @@ _ = Call 4($f33_t13, %doff, $f33_w9)
 End $f33_w9
 
 output $fn_33
+
+# func 34: _cookie_match(i64, i64, i64) -> i64
+# 1 when jar entry %ci is sent to host span / path span (off<<32|len; domain suffix match + path prefix match).
+$fn_34 = Func 34
+local %ci = 0
+local %hspan = 1
+local %pspan = 2
+local %hoff = 3
+local %hlen = 4
+local %poff = 5
+local %plen = 6
+local %dmatch = 7
+local %pmatch = 8
+local %res = 9
+$f34_so1 = ShrU %hspan 32
+%hoff = BitAnd $f34_so1 0xffffffff
+%hlen = BitAnd %hspan 0xffffffff
+$f34_so2 = ShrU %pspan 32
+%poff = BitAnd $f34_so2 0xffffffff
+%plen = BitAnd %pspan 0xffffffff
+$f34_t13 = Mul %ci 2496
+$f34_t14 = Add 73728 $f34_t13
+$f34_t15 = Shl %ci 2
+$f34_t16 = Add 128 $f34_t15
+$f34_t20 = Add $f34_t16 2
+$f34_w21 = RegionLoad i64x1 1 $f34_t20
+$f34_t22 = Add $f34_t16 3
+$f34_w23 = RegionLoad i64x1 1 $f34_t22
+%dmatch = 0
+$f34_eq24 = CmpEq %hlen $f34_w21
+If $f34_eq24
+$f34_t25 = Add $f34_t14 1792
+$f34_cr26 = Call 6(%hoff, $f34_t25, $f34_w21, 1)
+%dmatch = $f34_cr26
+Else
+$f34_gt27 = CmpGt %hlen $f34_w21
+If $f34_gt27
+$f34_t28 = Sub %hlen $f34_w21
+$f34_t29 = Sub $f34_t28 1
+$f34_t30 = Add %hoff $f34_t29
+$f34_b31 = RegionLoad u8x1 0 $f34_t30
+$f34_bi32 = Cast $f34_b31
+$f34_eq33 = CmpEq $f34_bi32 46
+If $f34_eq33
+$f34_t34 = Sub %hlen $f34_w21
+$f34_t35 = Add %hoff $f34_t34
+$f34_t36 = Add $f34_t14 1792
+$f34_cr37 = Call 6($f34_t35, $f34_t36, $f34_w21, 1)
+%dmatch = $f34_cr37
+End
+End
+End
+%pmatch = 0
+$f34_eq38 = CmpEq %plen 0
+If $f34_eq38
+$f34_eq39 = CmpEq $f34_w23 1
+$f34_t40 = Add $f34_t14 2048
+$f34_b41 = RegionLoad u8x1 0 $f34_t40
+$f34_bi42 = Cast $f34_b41
+$f34_eq43 = CmpEq $f34_bi42 47
+$f34_ma44 = MaskAnd $f34_eq39 $f34_eq43
+If $f34_ma44
+%pmatch = 1
+End
+Else
+$f34_lt45 = CmpLt %plen $f34_w23
+$f34_nm46 = MaskNot $f34_lt45
+If $f34_nm46
+$f34_t47 = Add $f34_t14 2048
+$f34_cr48 = Call 6(%poff, $f34_t47, $f34_w23, 0)
+%pmatch = $f34_cr48
+End
+End
+%res = 0
+$f34_eq49 = CmpEq %dmatch 1
+$f34_eq50 = CmpEq %pmatch 1
+$f34_ma51 = MaskAnd $f34_eq49 $f34_eq50
+If $f34_ma51
+%res = 1
+End
+End %res
+
+# func 35: _cookie_rank(i64, i64, i64) -> i64
+# Number of OTHER jar entries with the same name that also match host/path and beat entry %ci:
+# longer domain, then longer path, then newer (higher) index. 0 = %ci is the preferred value for its name.
+$fn_35 = Func 35
+local %ci = 0
+local %hspan = 1
+local %pspan = 2
+local %j = 3
+local %rank = 4
+local %cnt = 5
+$f35_cnt = RegionLoad i64x1 1 3
+%cnt = $f35_cnt
+$f35_bi = Mul %ci 2496
+$f35_bi2 = Add 73728 $f35_bi
+$f35_ii = Shl %ci 2
+$f35_ii2 = Add 128 $f35_ii
+$f35_nl = RegionLoad i64x1 1 $f35_ii2
+$f35_dli = Add $f35_ii2 2
+$f35_dl = RegionLoad i64x1 1 $f35_dli
+$f35_pli = Add $f35_ii2 3
+$f35_pl = RegionLoad i64x1 1 $f35_pli
+%rank = 0
+%j = 0
+Block
+Loop proof=0
+$f35_lt = CmpLt %j %cnt
+$f35_nm = MaskNot $f35_lt
+BrIf $f35_nm 1
+$f35_ne = CmpEq %j %ci
+$f35_skip = MaskNot $f35_ne
+If $f35_skip
+$f35_jj = Shl %j 2
+$f35_jj2 = Add 128 $f35_jj
+$f35_jnl = RegionLoad i64x1 1 $f35_jj2
+$f35_samelen = CmpEq $f35_jnl $f35_nl
+If $f35_samelen
+$f35_jb = Mul %j 2496
+$f35_jb2 = Add 73728 $f35_jb
+$f35_same = Call 6($f35_bi2, $f35_jb2, $f35_nl, 0)
+$f35_sm = CmpEq $f35_same 1
+If $f35_sm
+$f35_jdi = Add $f35_jj2 2
+$f35_jd = RegionLoad i64x1 1 $f35_jdi
+$f35_jpi = Add $f35_jj2 3
+$f35_jp = RegionLoad i64x1 1 $f35_jpi
+$f35_dgt = CmpGt $f35_jd $f35_dl
+$f35_deq = CmpEq $f35_jd $f35_dl
+$f35_pgt = CmpGt $f35_jp $f35_pl
+$f35_peq = CmpEq $f35_jp $f35_pl
+$f35_ngt = CmpGt %j %ci
+$f35_t1 = MaskAnd $f35_peq $f35_ngt
+$f35_t2 = MaskOr $f35_pgt $f35_t1
+$f35_t3 = MaskAnd $f35_deq $f35_t2
+$f35_beats = MaskOr $f35_dgt $f35_t3
+If $f35_beats
+$f35_jm = Call 34(%j, %hspan, %pspan)
+$f35_jmm = CmpEq $f35_jm 1
+If $f35_jmm
+%rank = Add %rank 1
+End
+End
+End
+End
+End
+%j = Add %j 1
+Br 0
+End
+End
+End %rank

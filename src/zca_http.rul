@@ -1639,7 +1639,8 @@ $f49_cr28 = Call 32(393216, $f49_w20)
 $f49_cr29 = Call 32(394240, %p_only_len)
 $f49_cr30 = Call zcactx::cookie_build_header($f49_cr28, $f49_cr29, 397312)
 $f49_gt31 = CmpGt $f49_cr30 0
-$f49_le32 = CmpLt $f49_cr30 4097
+# RS #420: Cookie header cap 4096 -> 16384 (scratch[34400..50784) is free here; consumed by req_add_header right away)
+$f49_le32 = CmpLt $f49_cr30 16385
 $f49_ma33 = MaskAnd $f49_gt31 $f49_le32
 If $f49_ma33
 _ = Call 37(K_H_COOKIE.off, 8192, K_H_COOKIE.len)
@@ -3105,8 +3106,15 @@ $f63_t11 = BitAnd $f63_t10 255
 local %i = 8
 _ = Call 36(3847, %uoff, 0, %ulen)
 local %cur_ul = 9
+%cur_ul = %ulen
+# RS #420: flags bit 16 (FLAGS_NO_ZPW) = endpoint is signed WITHOUT zpw_ver/zpw_type in the URL
+# (zca-js makeURL(..., apiVersion=false), e.g. getServerInfo). Skip the auto-append then.
+$f63_nz = BitAnd %flags 16
+$f63_nzq = CmpEq $f63_nz 0
+If $f63_nzq
 $f63_cr12 = Call 59(%ulen)
 %cur_ul = $f63_cr12
+End
 local %qlen = 10
 %qlen = 0
 local %zcid_b64_len = 11
@@ -3401,6 +3409,7 @@ _ = Call 36(2567, 0, $f63_t120, 32)
 %qlen = Add %qlen 32
 End
 local %resp_len = 16
+local %q_seen = 17
 $f63_eq121 = CmpEq %method 1
 If $f63_eq121
 $f63_gt122 = CmpGt %qlen 0
@@ -3412,8 +3421,32 @@ If $f63_gt125
 _ = Call 57()
 Return -2
 End
-$f63_u8v126 = Cast u8x1 38
-_ = RegionStore u8x1 7 %cur_ul $f63_u8v126
+# RS #420: '?' only if the URL has no query yet (Call 59 no longer guarantees one).
+%q_seen = 0
+%i = 0
+Block
+Loop proof=0
+$f63_qlt = CmpLt %i %cur_ul
+$f63_qnm = MaskNot $f63_qlt
+BrIf $f63_qnm 1
+$f63_qb = RegionLoad u8x1 7 %i
+$f63_qbi = Cast $f63_qb
+$f63_qeq = CmpEq $f63_qbi 63
+If $f63_qeq
+%q_seen = 1
+End
+%i = Add %i 1
+Br 0
+End
+End
+local %sep = 18
+%sep = 38
+$f63_qz = CmpEq %q_seen 0
+If $f63_qz
+%sep = 63
+End
+$f63_sepc = Cast u8x1 %sep
+_ = RegionStore u8x1 7 %cur_ul $f63_sepc
 %cur_ul = Add %cur_ul 1
 _ = Call 36(1799, 49152, %cur_ul, %qlen)
 %cur_ul = Add %cur_ul %qlen

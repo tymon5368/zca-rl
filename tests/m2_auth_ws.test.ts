@@ -1014,4 +1014,131 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
       srv.stop(true);
     }
   });
+
+  // ---- RS #420: post-confirm failure (getServerInfo 18022, cookie jar RFC 6265, zpw_sek multi-domain) ----
+  function rs420Server(opts: { sek: Array<[string, string]>; goodSek: string | null; bigCookies?: number }) {
+    const log = { loginCookies: [] as string[], serverInfoQueries: [] as string[], serverInfoCookies: [] as string[], serverInfoReplies: [] as number[] };
+    const pad = (i: number) => `PAD${i}_` + "p".repeat(1480);
+    const sign = (type: string, params: Record<string, string>) => {
+      let raw = `zsecure${type}`;
+      for (const k of Object.keys(params).sort()) raw += params[k];
+      return createHash("md5").update(raw, "utf8").digest("hex");
+    };
+    const sekOf = (c: string) => [...c.matchAll(/(?:^|; )zpw_sek=([^;]*)/g)].map((m) => m[1]);
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(req) {
+        const url = new URL(req.url);
+        const ck = req.headers.get("cookie") ?? "";
+        if (url.pathname === "/account") return new Response("<html><script>zpw_ver=645</script></html>", { headers: { "content-type": "text/html" } });
+        if (url.pathname === "/account/logininfo") return Response.json({ error_code: 0, data: {} });
+        if (url.pathname === "/account/verify-client") return Response.json({ error_code: 0, data: { verified: true } });
+        if (url.pathname === "/account/authen/qr/generate") return Response.json({ error_code: 0, data: { code: "QR420", image: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg==", token: "t" } });
+        if (url.pathname === "/account/authen/qr/waiting-scan") return Response.json({ error_code: 0, data: { avatar: "https://cdn.example.invalid/a.jpg", display_name: "Bob" } });
+        if (url.pathname === "/account/authen/qr/waiting-confirm") return Response.json({ error_code: 0, data: null });
+        if (url.pathname === "/account/checksession") {
+          const h = new Headers({ location: "/index.html" });
+          h.append("set-cookie", "zlogtype=EXPIRED; Path=/; Domain=127.0.0.1; Expires=Thu, 01-Jan-1970 00:00:00 GMT; Max-Age=0");
+          for (const [dom, val] of opts.sek) h.append("set-cookie", `zpw_sek=${val}; Path=/; Domain=${dom}; HttpOnly`);
+          for (let i = 0; i < (opts.bigCookies ?? 0); i++) h.append("set-cookie", `big${i}=${pad(i)}; Path=/; Domain=127.0.0.1`);
+          return new Response(null, { status: 302, headers: h });
+        }
+        if (url.pathname === "/index.html") return new Response("ok");
+        if (url.pathname === "/api/login/getLoginInfo") {
+          log.loginCookies.push(ck);
+          const zcid = url.searchParams.get("zcid") ?? "";
+          const ext = url.searchParams.get("zcid_ext") ?? "";
+          const v = sekOf(ck);
+          if (opts.goodSek === null || v.length !== 1 || v[0] !== opts.goodSek) {
+            return Response.json({ error_code: 0, data: encryptLoginResp(zcid, ext, { error_code: 102, error_message: "Invalid session" }) });
+          }
+          return Response.json({ error_code: 0, data: encryptLoginResp(zcid, ext, { error_code: 0, error_message: "OK", data: { uid: "420420", zpw_enk: "MOCK_KEY_420", zpw_service_map_v3: {}, zpw_ws: ["wss://ws1.example.invalid"] } }) });
+        }
+        if (url.pathname === "/api/login/getServerInfo") {
+          log.serverInfoQueries.push(url.search);
+          log.serverInfoCookies.push(ck);
+          const params: Record<string, string> = {};
+          for (const [k, v] of url.searchParams.entries()) if (k !== "signkey") params[k] = v;
+          const hasZpw = url.searchParams.has("zpw_ver") || url.searchParams.has("zpw_type");
+          const v = sekOf(ck);
+          const cookieOk = opts.goodSek !== null && v.length === 1 && v[0] === opts.goodSek;
+          if (hasZpw || url.searchParams.get("signkey") !== sign("getserverinfo", params) || !cookieOk) {
+            log.serverInfoReplies.push(18022);
+            return Response.json({ error_code: 18022, error_message: "Invalid Signature", data: null });
+          }
+          log.serverInfoReplies.push(0);
+          return Response.json({ error_code: 0, error_message: "Success", data: { settings: { features: { pad: "s".repeat(46000) } } } });
+        }
+        return new Response("not found", { status: 404 });
+      },
+    });
+    return { server, log, pad };
+  }
+  const rcsOf = (stdout: string) => stdout.split("\n").filter((l) => l.startsWith("POLL rc=")).map((l) => Number(l.match(/^POLL rc=(-?\d+)/)![1]));
+
+  test("RS #420 A: getServerInfo has no zpw_ver/zpw_type (no 18022), 46KB reply, best zpw_sek first, Expires/Max-Age=0 cookie evicted", async () => {
+    const { server, log } = rs420Server({ sek: [["0.0.1", "STALE_420"], ["127.0.0.1", "GOOD_420"]], goodSek: "GOOD_420" });
+    try {
+      const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+      expect(res.status).toBe(0);
+      expect(rcsOf(res.stdout).at(-1)).toBe(4);
+      expect(log.loginCookies.length).toBe(1);
+      expect(log.loginCookies[0]).toContain("zpw_sek=GOOD_420");
+      expect(log.loginCookies[0]).not.toContain("STALE_420");
+      expect(log.loginCookies[0]).not.toContain("zlogtype");
+      expect(log.serverInfoQueries[0]).not.toContain("zpw_ver");
+      expect(log.serverInfoQueries[0]).not.toContain("zpw_type");
+      expect(log.serverInfoReplies).toEqual([0]);
+      expect(res.stdout).not.toContain("GOOD_420");
+    } finally {
+      server.stop(true);
+    }
+  }, 60000);
+
+  test("RS #420 B: error_code 102 on the first zpw_sek candidate -> retry with the next one; getServerInfo uses the winner", async () => {
+    const { server, log } = rs420Server({ sek: [["127.0.0.1", "STALE_420"], ["0.0.1", "GOOD_420"]], goodSek: "GOOD_420" });
+    try {
+      const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+      expect(res.status).toBe(0);
+      expect(rcsOf(res.stdout).at(-1)).toBe(4);
+      expect(log.loginCookies.length).toBe(2);
+      expect(log.loginCookies[0]).toContain("zpw_sek=STALE_420");
+      expect(log.loginCookies[1]).toContain("zpw_sek=GOOD_420");
+      for (const c of log.loginCookies) expect((c.match(/zpw_sek=/g) ?? []).length).toBe(1);
+      expect(log.serverInfoCookies[0]).toContain("zpw_sek=GOOD_420");
+      expect(log.serverInfoReplies).toEqual([0]);
+    } finally {
+      server.stop(true);
+    }
+  }, 60000);
+
+  test("RS #420 C: a Cookie header over 4096 bytes (~7.5KB) is sent intact", async () => {
+    const { server, log, pad } = rs420Server({ sek: [["127.0.0.1", "GOOD_420"]], goodSek: "GOOD_420", bigCookies: 5 });
+    try {
+      const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+      expect(res.status).toBe(0);
+      expect(rcsOf(res.stdout).at(-1)).toBe(4);
+      expect(log.loginCookies[0]!.length).toBeGreaterThan(6000);
+      for (let i = 0; i < 5; i++) expect(log.loginCookies[0]).toContain(pad(i));
+      expect(log.serverInfoCookies[0]!.length).toBeGreaterThan(6000);
+      expect(log.serverInfoReplies).toEqual([0]);
+    } finally {
+      server.stop(true);
+    }
+  }, 60000);
+
+  test("RS #420 D: every zpw_sek rejected (102) -> -9 after trying each candidate once; getServerInfo never called", async () => {
+    const { server, log } = rs420Server({ sek: [["127.0.0.1", "SECRET_AAA420"], ["0.0.1", "SECRET_BBB420"]], goodSek: null });
+    try {
+      const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+      expect(rcsOf(res.stdout).at(-1)).toBe(-9);
+      expect(log.loginCookies.length).toBe(2);
+      expect(log.serverInfoQueries.length).toBe(0);
+      expect(res.stdout + res.stderr).not.toContain("SECRET_AAA420");
+      expect(res.stdout + res.stderr).not.toContain("SECRET_BBB420");
+    } finally {
+      server.stop(true);
+    }
+  }, 60000);
 });

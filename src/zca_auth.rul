@@ -73,6 +73,8 @@ const IDX_ZPW_TYPE = 1
 const IDX_LOGGED_IN = 2
 const IDX_COOKIE_COUNT = 3
 const IDX_WS_COUNT = 4
+const IDX_SEK_CAND = 7
+const IDX_SEK_COUNT = 9
 const SVC_LOGIN_WPA = 16
 
 # json_tape node kinds
@@ -1157,6 +1159,8 @@ local %body_span = 15
 local %flags = 16
 local %zver = 17
 local %ztype = 18
+local %sek_k = 19
+local %again = 20
 
 # 1. Build getLoginInfo JSON payload
 %pos = Call 19(S_LI_P1.off, S_LI_P1.len, OFF_BODY_SCR)
@@ -1205,35 +1209,79 @@ _ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
 %body_span = Call 18(REQ_BODY_OFF, %body_len)
 $f31_ts = Shl S_SIGN_GETLOGIN.len 8
 %flags = BitOr 3 $f31_ts
-%dec_len = Call zcah::request_encrypted(1, %url_span, %body_span, %flags)
-$f31_e1 = CmpLt %dec_len 1
-If $f31_e1
-  _ = Call zcac::zero_keys()
-  Return %dec_len
-End
-
-# 2. Parse decrypted getLoginInfo JSON
-$f31_nc = Call 27(%dec_len)
-$f31_pe = CmpLt $f31_nc 1
-If $f31_pe
-  _ = Call zcac::zero_keys()
-  Return ZCA_ERR_JSON
-End
+# RS #420 (v3 login_cookie_candidates): when several `zpw_sek` cookies match wpa.chat.zalo.me (e.g. .zalo.me AND
+# .chat.zalo.me) the most specific one is sent first (slot idx[7] = 0). If Zalo answers error_code 102 (bad session
+# key) retry with the next candidate; the winner stays selected for getServerInfo. The call sites of this function
+# reset the slot to 0 on every exit (success or error).
+%sek_k = 0
+%again = 1
 %root_idx = 0
-%v_idx = Call 26(%root_idx, K_ERROR_CODE.off, K_ERROR_CODE.len)
-$f31_he = CmpGt %v_idx -1
-If $f31_he
-  $f31_ek = Call json::node_kind(%v_idx)
-  $f31_en = CmpEq $f31_ek JKIND_NUMBER
-  If $f31_en
-    $f31_ev = Call json::read_i64(%v_idx)
-    $f31_ez = CmpEq $f31_ev 0
-    $f31_nz = MaskNot $f31_ez
-    If $f31_nz
-      RegionStore i64x1 21 1 $f31_ev
-      _ = Call zcac::zero_keys()
-      Return ZCA_ERR_API
+Block
+  Loop
+    $f31_ag = CmpEq %again 1
+    $f31_nag = MaskNot $f31_ag
+    BrIf $f31_nag 1
+    %again = 0
+    RegionStore i64x1 18 IDX_SEK_CAND %sek_k
+    %dec_len = Call zcah::request_encrypted(1, %url_span, %body_span, %flags)
+    $f31_e1 = CmpLt %dec_len 1
+    If $f31_e1
+      # zcah::request_encrypted already maps a non-zero decrypted error_code to -9 (meta[1] = code).
+      $f31_m9 = CmpEq %dec_len -9
+      $f31_ae = RegionLoad i64x1 21 1
+      $f31_a102 = CmpEq $f31_ae 102
+      $f31_sn0 = RegionLoad i64x1 18 IDX_SEK_COUNT
+      $f31_nk0 = Add %sek_k 1
+      $f31_more0 = CmpLt $f31_nk0 $f31_sn0
+      $f31_c1 = MaskAnd $f31_m9 $f31_a102
+      $f31_retry0 = MaskAnd $f31_c1 $f31_more0
+      If $f31_retry0
+        %sek_k = $f31_nk0
+        %again = 1
+      Else
+        _ = Call zcac::zero_keys()
+        Return %dec_len
+      End
     End
+    $f31_skip = CmpEq %again 1
+    If $f31_skip
+      Br 1
+    End
+
+    # 2. Parse decrypted getLoginInfo JSON
+    $f31_nc = Call 27(%dec_len)
+    $f31_pe = CmpLt $f31_nc 1
+    If $f31_pe
+      _ = Call zcac::zero_keys()
+      Return ZCA_ERR_JSON
+    End
+    %root_idx = 0
+    %v_idx = Call 26(%root_idx, K_ERROR_CODE.off, K_ERROR_CODE.len)
+    $f31_he = CmpGt %v_idx -1
+    If $f31_he
+      $f31_ek = Call json::node_kind(%v_idx)
+      $f31_en = CmpEq $f31_ek JKIND_NUMBER
+      If $f31_en
+        $f31_ev = Call json::read_i64(%v_idx)
+        $f31_ez = CmpEq $f31_ev 0
+        $f31_nz = MaskNot $f31_ez
+        If $f31_nz
+          RegionStore i64x1 21 1 $f31_ev
+          $f31_r102 = CmpEq $f31_ev 102
+          $f31_sn = RegionLoad i64x1 18 IDX_SEK_COUNT
+          %sek_k = Add %sek_k 1
+          $f31_more = CmpLt %sek_k $f31_sn
+          $f31_retry = MaskAnd $f31_r102 $f31_more
+          If $f31_retry
+            %again = 1
+          Else
+            _ = Call zcac::zero_keys()
+            Return ZCA_ERR_API
+          End
+        End
+      End
+    End
+    Br 0
   End
 End
 %info_idx = %root_idx
@@ -1408,7 +1456,9 @@ _ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
 %url_span = Call 18(0, %url_len)
 %body_span = Call 18(REQ_BODY_OFF, %body_len)
 $f31_ss = Shl S_SIGN_GETSERVER.len 8
-%flags = BitOr 14 $f31_ss
+# RS #420: 14 | 16 (FLAGS_NO_ZPW): zca-js signs getServerInfo with makeURL(..., apiVersion=false),
+# so zpw_ver/zpw_type must NOT be appended (Zalo answers 18022 Invalid Signature otherwise).
+%flags = BitOr 30 $f31_ss
 $f31_sr = Call zcah::request_encrypted(1, %url_span, %body_span, %flags)
 _ = Call zcac::zero_keys()
 $f31_se = CmpLt $f31_sr 0
@@ -2067,6 +2117,7 @@ If $f35_cse
 End
 RegionStore i64x1 21 3 30000
 $f35_fn = Call 32(%out_off, 1)
+RegionStore i64x1 18 IDX_SEK_CAND 0
 $f35_fne = CmpLt $f35_fn 0
 If $f35_fne
   Return $f35_fn
@@ -2133,6 +2184,7 @@ If $f37_de
   Return $f37_dr
 End
 $f37_rc = Call 32(%out_off, 0)
+RegionStore i64x1 18 IDX_SEK_CAND 0
 End $f37_rc
 
 output $fn_init
