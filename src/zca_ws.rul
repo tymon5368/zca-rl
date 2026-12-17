@@ -1881,9 +1881,19 @@ $f58_sd = MaskAnd $f58_sd_or $f58_s0
 If $f58_sd
   %ev_kind = 7
   $f58_si1 = Call 49(%pay_idx, K_SEENS.off, K_SEENS.len)
-  $f58_hs1 = CmpGt $f58_si1 -1
+  $f58_hs1a = CmpGt $f58_si1 -1
+  %el0 = -1
+  If $f58_hs1a
+    %el0 = Call json::arr_get($f58_si1, 0)
+  End
+  $f58_hs1 = CmpGt %el0 -1
   $f58_si2 = Call 49(%pay_idx, K_GROUP_SEENS.off, K_GROUP_SEENS.len)
-  $f58_hs2 = CmpGt $f58_si2 -1
+  $f58_hs2a = CmpGt $f58_si2 -1
+  %el0 = -1
+  If $f58_hs2a
+    %el0 = Call json::arr_get($f58_si2, 0)
+  End
+  $f58_hs2 = CmpGt %el0 -1
   $f58_hsn = MaskOr $f58_hs1 $f58_hs2
   $f58_nsn = MaskNot $f58_hsn
   If $f58_nsn

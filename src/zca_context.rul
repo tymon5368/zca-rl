@@ -49,7 +49,7 @@ data seg 0 {
   K_MAXAGE = hex "6d61782d616765"
   K_EXPIRES = hex "65787069726573"
   HEX_LO = hex "30313233343536373839616263646566"
-  K_SVC_TBL = hex "0463686174010567726f7570020b67726f75705f626f617264030a67726f75705f706f6c6c0406667269656e64050c667269656e645f626f617264060466696c650707737469636b6572080770726f66696c650907636174616c6f670a0872656d696e6465720b0a6175746f5f7265706c790c0d717569636b5f6d6573736167650d056c6162656c0e057a696d73670f096c6f67696e5f7770611000"
+  K_SVC_TBL = hex "0463686174010567726f7570020b67726f75705f626f617264030a67726f75705f706f6c6c0406667269656e64050c667269656e645f626f617264060466696c650707737469636b6572080770726f66696c650907636174616c6f670a0872656d696e6465720b0a6175746f5f7265706c790c0d717569636b5f6d6573736167650d056c6162656c0e057a696d73670f096c6f67696e5f77706110087265616374696f6e1105616c6961731200"
 }
 
 proof 2 rule=region_decl target=0 lo=0 hi=524288 witness=u8:plain
@@ -645,7 +645,7 @@ $f11_xe = CmpEq %exp 1
 If $f11_xe
 Return 0
 End
-$f11_ge60 = CmpGt %cnt 126
+$f11_ge60 = CmpGt %cnt 119
 If $f11_ge60
 Return 0
 End
@@ -1142,6 +1142,7 @@ $f15_mo11 = MaskOr $f15_eq9 $f15_eq10
 If $f15_mo11
 local %depth = 2
 local %p = 3
+local %soff = 4
 %depth = 0
 %p = %pos
 Block
@@ -1792,6 +1793,7 @@ local %oend = 1
 local %loaded = 2
 %loaded = 0
 local %p = 3
+local %soff = 4
 $f21_cr1 = Call 13(%ooff, %oend)
 %p = $f21_cr1
 $f21_lt2 = CmpLt %p %oend
@@ -1852,16 +1854,23 @@ $f21_gt36 = CmpGt $f21_cr35 0
 If $f21_gt36
 $f21_b37 = RegionLoad u8x1 0 $f21_cr32
 $f21_bi38 = Cast $f21_b37
+$f21_ext = CmpGt $f21_cr35 16
+If $f21_ext
+$f21_e1 = Sub $f21_cr35 17
+$f21_e2 = Mul $f21_e1 2048
+%soff = Add 374272 $f21_e2
+Else
 $f21_t39 = Sub $f21_cr35 1
 $f21_t40 = Mul $f21_t39 2048
-$f21_t41 = Add 8192 $f21_t40
+%soff = Add 8192 $f21_t40
+End
 $f21_eq42 = CmpEq $f21_bi38 34
 If $f21_eq42
 $f21_t43 = Add $f21_cr32 1
 $f21_t44 = Sub $f21_cr33 1
 $f21_t45 = Add $f21_cr32 1
 $f21_t46 = Sub $f21_t44 $f21_t45
-$f21_cr47 = Call 16($f21_t43, $f21_t46, $f21_t41, 2048)
+$f21_cr47 = Call 16($f21_t43, $f21_t46, %soff, 2048)
 $f21_gt48 = CmpGt $f21_cr47 0
 If $f21_gt48
 $f21_t49 = Add 32 $f21_cr35
@@ -1885,7 +1894,7 @@ If $f21_gt59
 $f21_t60 = Add $f21_cr52 1
 $f21_t61 = Add $f21_cr52 1
 $f21_t62 = Sub $f21_cr58 $f21_t61
-$f21_cr63 = Call 16($f21_t60, $f21_t62, $f21_t41, 2048)
+$f21_cr63 = Call 16($f21_t60, $f21_t62, %soff, 2048)
 $f21_gt64 = CmpGt $f21_cr63 0
 If $f21_gt64
 $f21_t65 = Add 32 $f21_cr35
@@ -2228,6 +2237,7 @@ Return -1
 End
 $f28_t4 = Add %joff %jlen
 local %p = 3
+local %soff = 4
 $f28_cr5 = Call 13(%joff, $f28_t4)
 %p = $f28_cr5
 $f28_lt6 = CmpLt %p $f28_t4
@@ -2664,6 +2674,7 @@ Return -1
 End
 $f31_t4 = Add %joff %jlen
 local %p = 3
+local %soff = 4
 $f31_cr5 = Call 13(%joff, $f31_t4)
 %p = $f31_cr5
 $f31_lt6 = CmpLt %p $f31_t4
@@ -2782,8 +2793,9 @@ End %total
 $fn_32 = Func 32
 local %sid = 0
 local %doff = 1
+local %soff = 2
 $f32_lt1 = CmpLt %sid 1
-$f32_gt2 = CmpGt %sid 16
+$f32_gt2 = CmpGt %sid 24
 $f32_lt3 = CmpLt %doff 0
 $f32_mo4 = MaskOr $f32_gt2 $f32_lt3
 $f32_mo5 = MaskOr $f32_lt1 $f32_mo4
@@ -2812,10 +2824,17 @@ $f32_gt14 = CmpGt $f32_t13 524288
 If $f32_gt14
 Return -2
 End
+$f32_ext = CmpGt %sid 16
+If $f32_ext
+$f32_e1 = Sub %sid 17
+$f32_e2 = Mul $f32_e1 2048
+%soff = Add 374272 $f32_e2
+Else
 $f32_t15 = Sub %sid 1
 $f32_t16 = Mul $f32_t15 2048
-$f32_t17 = Add 8192 $f32_t16
-_ = Call 4($f32_t17, %doff, $f32_w7)
+%soff = Add 8192 $f32_t16
+End
+_ = Call 4(%soff, %doff, $f32_w7)
 End $f32_w7
 
 # func 33: zcactx::ws_next_url(i64) -> i64

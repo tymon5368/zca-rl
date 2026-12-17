@@ -2607,6 +2607,18 @@ If $f58_nm52
 Return -9
 End
 End
+$f58_cr53 = Call 55($f58_cr40, K_DATA.off, K_DATA.len)
+$f58_ge54 = CmpGt $f58_cr53 -1
+If $f58_ge54
+local %ido = 13
+local %idl = 14
+$f58_soff55 = ShrU $f58_cr53 32
+%ido = BitAnd $f58_soff55 0xffffffff
+%idl = BitAnd $f58_cr53 0xffffffff
+_ = Call 36(4112, %ido, 0, %idl)
+_ = RegionStore i64x1 17 2 %idl
+Return %idl
+End
 Return $f58_cr40
 End
 _ = Call 36(4112, %doff, 0, %dlen)
