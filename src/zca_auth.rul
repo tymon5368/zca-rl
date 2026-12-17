@@ -1510,6 +1510,7 @@ If $f34_bo
   Return ZCA_ERR_INVALID_ARG
 End
 _ = Call zcaa::init()
+RegionStore i64x1 21 3 30000
 $f34_dr = Call 30(0)
 $f34_de = CmpLt $f34_dr 0
 If $f34_de
@@ -1807,6 +1808,32 @@ If $f35_ig
   %rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
   $f35_r1 = CmpLt %rlen 1
   If $f35_r1
+    $f35_aio = CmpEq %rlen -6
+    $f35_ah0 = RegionLoad i64x1 21 0
+    $f35_ahz = CmpEq $f35_ah0 0
+    $f35_aab = RegionLoad i64x1 23 ST_ABORTED
+    $f35_aaz = CmpEq $f35_aab 0
+    $f35_ak1 = MaskAnd $f35_aio $f35_ahz
+    $f35_ak2 = MaskAnd $f35_ak1 $f35_aaz
+    If $f35_ak2
+      $f35_ans = SysClockGettime 1
+      $f35_anm = Div $f35_ans 1000000
+      $f35_ael = Sub $f35_anm $f35_sm
+      $f35_alt = CmpLt $f35_ael $f35_tm
+      $f35_age = MaskNot $f35_alt
+      $f35_aex = MaskAnd $f35_tp $f35_age
+      If $f35_aex
+        RegionStore i64x1 23 ST_QR_STATE QR_EXPIRED
+        _ = Call 19(S_J_EXPIRED.off, S_J_EXPIRED.len, %out_off)
+        RegionStore i64x1 23 ST_INFO_OFF %out_off
+        RegionStore i64x1 23 ST_INFO_LEN S_J_EXPIRED.len
+        Return ZCA_ERR_QR_EXPIRED
+      End
+      _ = Call 19(S_J_WAIT_GEN.off, S_J_WAIT_GEN.len, %out_off)
+      RegionStore i64x1 23 ST_INFO_OFF %out_off
+      RegionStore i64x1 23 ST_INFO_LEN S_J_WAIT_GEN.len
+      Return QR_GENERATED
+    End
     Return %rlen
   End
   $f35_n1 = Call 27(%rlen)
@@ -1930,6 +1957,40 @@ _ = Call 21(OFF_BODY_SCR, %body_len, REQ_BODY_OFF)
 %rlen = Call zcah::request_raw(2, %url_span, %body_span, 1)
 $f35_r2 = CmpLt %rlen 1
 If $f35_r2
+  $f35_bio = CmpEq %rlen -6
+  $f35_bh0 = RegionLoad i64x1 21 0
+  $f35_bhz = CmpEq $f35_bh0 0
+  $f35_bab = RegionLoad i64x1 23 ST_ABORTED
+  $f35_baz = CmpEq $f35_bab 0
+  $f35_bk1 = MaskAnd $f35_bio $f35_bhz
+  $f35_bk2 = MaskAnd $f35_bk1 $f35_baz
+  If $f35_bk2
+    $f35_bns = SysClockGettime 1
+    $f35_bnm = Div $f35_bns 1000000
+    $f35_bel = Sub $f35_bnm $f35_sm
+    $f35_blt = CmpLt $f35_bel $f35_tm
+    $f35_bge = MaskNot $f35_blt
+    $f35_bex = MaskAnd $f35_tp $f35_bge
+    If $f35_bex
+      RegionStore i64x1 23 ST_QR_STATE QR_EXPIRED
+      _ = Call 19(S_J_EXPIRED.off, S_J_EXPIRED.len, %out_off)
+      RegionStore i64x1 23 ST_INFO_OFF %out_off
+      RegionStore i64x1 23 ST_INFO_LEN S_J_EXPIRED.len
+      Return ZCA_ERR_QR_EXPIRED
+    End
+    %av_len = RegionLoad i64x1 23 ST_AVATAR_LEN
+    %dn_len = RegionLoad i64x1 23 ST_DNAME_LEN
+    %pos = Call 19(S_J_SCAN_W1.off, S_J_SCAN_W1.len, OFF_JSON_STAGE)
+    %pos = Call 24(OFF_AVATAR, %av_len, %pos)
+    %pos = Call 19(S_J_SCAN_P2.off, S_J_SCAN_P2.len, %pos)
+    %pos = Call 24(OFF_DNAME, %dn_len, %pos)
+    %pos = Call 19(S_J_END_STR.off, S_J_END_STR.len, %pos)
+    %jlen = Sub %pos OFF_JSON_STAGE
+    _ = Call 20(OFF_JSON_STAGE, %jlen, %out_off)
+    RegionStore i64x1 23 ST_INFO_OFF %out_off
+    RegionStore i64x1 23 ST_INFO_LEN %jlen
+    Return QR_SCANNED
+  End
   Return %rlen
 End
 $f35_n2 = Call 27(%rlen)
@@ -1996,6 +2057,7 @@ If $f35_cnz
 End
 
 # Confirmed! checkSession -> complete_login_session
+RegionStore i64x1 21 3 30000
 %url_len = Call 28(0, S_PATH_CHECKSESS.off, S_PATH_CHECKSESS.len)
 %url_span = Call 18(0, %url_len)
 $f35_cs = Call zcah::request_raw(1, %url_span, 0, 0)
@@ -2003,6 +2065,7 @@ $f35_cse = CmpLt $f35_cs 0
 If $f35_cse
   Return $f35_cs
 End
+RegionStore i64x1 21 3 30000
 $f35_fn = Call 32(%out_off, 1)
 $f35_fne = CmpLt $f35_fn 0
 If $f35_fne
@@ -2057,6 +2120,7 @@ If $f37_bo
   Return ZCA_ERR_INVALID_ARG
 End
 _ = Call zcaa::init()
+RegionStore i64x1 21 3 30000
 $f37_cc = RegionLoad i64x1 18 IDX_COOKIE_COUNT
 $f37_cp = CmpGt $f37_cc 0
 $f37_nc = MaskNot $f37_cp

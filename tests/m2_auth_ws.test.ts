@@ -377,6 +377,58 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rul)", () => {
     }
   });
 
+  test("RS #418: qr_poll_step treats a long-poll that outlives the socket timeout (-6) as still waiting, not an error", async () => {
+    let scanCalls = 0;
+    let confirmCalls = 0;
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 30,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/account") return new Response("<html>no-ver</html>");
+        if (url.pathname === "/account/authen/qr/generate") {
+          return Response.json({
+            error_code: 0,
+            data: { code: "SLOW_CODE", image: "QUJD" },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-scan") {
+          scanCalls++;
+          // harness polls with a 5000ms socket timeout; outlive it once
+          if (scanCalls === 1) await Bun.sleep(6000);
+          return Response.json({
+            error_code: 0,
+            data: { avatar: "https://cdn.example.invalid/a.jpg", display_name: "Bob" },
+          });
+        }
+        if (url.pathname === "/account/authen/qr/waiting-confirm") {
+          confirmCalls++;
+          if (confirmCalls === 1) await Bun.sleep(6000);
+          return Response.json({ error_code: -13, error_message: "declined" });
+        }
+        return Response.json({ error_code: 0, data: {} });
+      },
+    });
+
+    try {
+      const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+      expect(res.status).toBe(0);
+      const rcs = res.stdout
+        .split("\n")
+        .filter((l) => l.startsWith("POLL rc="))
+        .map((l) => Number(l.match(/^POLL rc=(-?\d+)/)![1]));
+      // waiting-scan timeout -> 2 (waiting), scanned -> 3,
+      // waiting-confirm timeout -> 3 (waiting), declined -> -12
+      expect(rcs).toEqual([2, 3, 3, -12]);
+      expect(rcs).not.toContain(-6);
+      expect(scanCalls).toBeGreaterThanOrEqual(2);
+      expect(confirmCalls).toBeGreaterThanOrEqual(2);
+    } finally {
+      server.stop(true);
+    }
+  }, 60000);
+
   test("QR Declined (waiting-confirm error_code=-13 -> -12) and QR Aborted (qr_abort -> -13)", async () => {
     const server = Bun.serve({
       hostname: "127.0.0.1",

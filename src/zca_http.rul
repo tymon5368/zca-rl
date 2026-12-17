@@ -88,7 +88,7 @@ data seg 0 {
   K_LOOP_LOC = hex "6c6f63616c686f7374"
   K_LOOP_V6 = hex "3a3a31"
   K_H_UA = hex "557365722d4167656e74"
-  K_DEF_UA = hex "4d6f7a696c6c612f352e30"
+  K_DEF_UA = hex "4d6f7a696c6c612f352e3020285831313b204c696e7578207838365f363429204170706c655765624b69742f3533372e333620284b48544d4c2c206c696b65204765636b6f29204368726f6d652f3133312e302e302e30205361666172692f3533372e3336"
   K_H_ACC = hex "416363657074"
   K_V_ACC = hex "6170706c69636174696f6e2f6a736f6e2c20746578742f706c61696e2c202a2f2a"
   K_H_ORIG = hex "4f726967696e"
@@ -129,6 +129,11 @@ data seg 0 {
   K_MP_FNAME = hex "223b2066696c656e616d653d22"
   K_MP_MID = hex "220d0a436f6e74656e742d547970653a206170706c69636174696f6e2f6f637465742d73747265616d0d0a0d0a"
   K_MP_END = hex "0d0a2d2d2d2d2d2d5a6361526c426f756e64617279374d41345957786b54725a753067572d2d0d0a"
+  K_V_ORIG_ID = hex "68747470733a2f2f69642e7a616c6f2e6d65"
+  K_V_REF_ID = hex "68747470733a2f2f69642e7a616c6f2e6d652f6163636f756e743f636f6e74696e75653d6874747073253341253246253246636861742e7a616c6f2e6d65253246"
+  K_HOST_ID = hex "69642e7a616c6f2e6d65"
+  K_PATH_ACC_SL = hex "2f6163636f756e742f"
+  K_PATH_ACC_Q = hex "2f6163636f756e743f"
 }
 
 proof 2 rule=region_decl target=0 lo=0 hi=256 witness=i64:plain
@@ -1549,9 +1554,28 @@ If $f49_mo10
 Return -7
 End
 End
+_ = RegionStore i64x1 17 0 0
 $f49_w11 = RegionLoad i64x1 17 33
 $f49_w12 = RegionLoad i64x1 17 34
 $f49_w13 = RegionLoad i64x1 17 35
+local %id_ref = 15
+%id_ref = 0
+$f49_hl = RegionLoad i64x1 17 31
+$f49_idh = Call 38(32768, $f49_hl, K_HOST_ID.off, K_HOST_ID.len)
+$f49_idh1 = CmpEq $f49_idh 1
+$f49_pge = CmpGt $f49_w12 8
+$f49_pa1 = Call 38($f49_w11, 9, K_PATH_ACC_SL.off, K_PATH_ACC_SL.len)
+$f49_pa2 = Call 38($f49_w11, 9, K_PATH_ACC_Q.off, K_PATH_ACC_Q.len)
+$f49_pa1e = CmpEq $f49_pa1 1
+$f49_pa2e = CmpEq $f49_pa2 1
+$f49_pao = MaskOr $f49_pa1e $f49_pa2e
+$f49_lbe = CmpEq $f49_w4 1
+$f49_lbp = MaskAnd $f49_lbe $f49_pge
+$f49_lbp2 = MaskAnd $f49_lbp $f49_pao
+$f49_idm = MaskOr $f49_idh1 $f49_lbp2
+If $f49_idm
+%id_ref = 1
+End
 $f49_cr14 = Call 32($f49_w11, $f49_w12)
 $f49_cr15 = Call 32(33664, $f49_w13)
 $f49_cr16 = Call httpc::req_begin(%method, $f49_cr14, $f49_cr15)
@@ -1563,11 +1587,23 @@ _ = Call 37(K_H_ACC.off, 8192, K_H_ACC.len)
 _ = Call 37(K_V_ACC.off, 8448, K_V_ACC.len)
 _ = Call httpc::req_add_header(8192, K_H_ACC.len, 8448, K_V_ACC.len)
 _ = Call 37(K_H_ORIG.off, 8192, K_H_ORIG.len)
+$f49_idr1 = CmpEq %id_ref 1
+If $f49_idr1
+_ = Call 37(K_V_ORIG_ID.off, 8448, K_V_ORIG_ID.len)
+_ = Call httpc::req_add_header(8192, K_H_ORIG.len, 8448, K_V_ORIG_ID.len)
+Else
 _ = Call 37(K_V_ORIG.off, 8448, K_V_ORIG.len)
 _ = Call httpc::req_add_header(8192, K_H_ORIG.len, 8448, K_V_ORIG.len)
+End
 _ = Call 37(K_H_REF.off, 8192, K_H_REF.len)
+$f49_idr2 = CmpEq %id_ref 1
+If $f49_idr2
+_ = Call 37(K_V_REF_ID.off, 8448, K_V_REF_ID.len)
+_ = Call httpc::req_add_header(8192, K_H_REF.len, 8448, K_V_REF_ID.len)
+Else
 _ = Call 37(K_V_REF.off, 8448, K_V_REF.len)
 _ = Call httpc::req_add_header(8192, K_H_REF.len, 8448, K_V_REF.len)
+End
 _ = Call 37(K_H_UA.off, 8192, K_H_UA.len)
 $f49_cr18 = Call zcactx::get_field(2, 393216)
 local %i = 4
@@ -1689,6 +1725,15 @@ $f49_nm59 = MaskNot $f49_eq58
 BrIf $f49_nm59 1
 Br 0
 End
+End
+$f49_pe1 = CmpEq %io_err 0
+$f49_pe2 = CmpEq %parsed_rc 0
+$f49_pe3 = CmpGt %rx_len 0
+$f49_pe4 = MaskAnd $f49_pe1 $f49_pe2
+$f49_pe5 = MaskAnd $f49_pe4 $f49_pe3
+If $f49_pe5
+$f49_pe6 = Call httpc::resp_parse(%rx_len, 1)
+%parsed_rc = $f49_pe6
 End
 End
 $f49_lv60 = Add %fd 0
@@ -1836,6 +1881,15 @@ Br 2
 End
 Br 0
 End
+End
+$f49_te1 = CmpEq %io_err 0
+$f49_te2 = CmpEq %parsed_rc 0
+$f49_te3 = CmpGt %rx_len 0
+$f49_te4 = MaskAnd $f49_te1 $f49_te2
+$f49_te5 = MaskAnd $f49_te4 $f49_te3
+If $f49_te5
+$f49_te6 = Call httpc::resp_parse(%rx_len, 1)
+%parsed_rc = $f49_te6
 End
 End
 _ = Call tls::shutdown(%sess)
@@ -1992,14 +2046,59 @@ $f51_lt18 = CmpLt $f51_cr16 8000
 $f51_ma19 = MaskAnd $f51_gt17 $f51_lt18
 If $f51_ma19
 local %i = 9
+local %nul = 10
+local %rok = 11
+local %pl = 12
+local %al = 13
 _ = Call 36(1799, 38500, 0, $f51_cr16)
-$f51_cr20 = Call 50($f51_cr16)
+%nul = $f51_cr16
+%rok = 1
+$f51_rb0 = RegionLoad u8x1 7 38500
+$f51_rb0i = Cast $f51_rb0
+$f51_rb1 = RegionLoad u8x1 7 38501
+$f51_rb1i = Cast $f51_rb1
+$f51_isrel = CmpEq $f51_rb0i 47
+If $f51_isrel
+%rok = 0
+$f51_one = CmpEq $f51_cr16 1
+$f51_nsl = CmpEq $f51_rb1i 47
+$f51_nns = MaskNot $f51_nsl
+$f51_rsok = MaskOr $f51_one $f51_nns
+If $f51_rsok
+$f51_alw = RegionLoad i64x1 17 35
+%al = $f51_alw
+$f51_hs = RegionLoad i64x1 17 30
+$f51_hs1 = CmpEq $f51_hs 1
+If $f51_hs1
+_ = Call 37(K_HTTPS.off, 16384, K_HTTPS.len)
+%pl = K_HTTPS.len
+Else
+_ = Call 37(K_HTTP.off, 16384, K_HTTP.len)
+%pl = K_HTTP.len
+End
+$f51_tot = Add %pl %al
+%nul = Add $f51_tot $f51_cr16
+$f51_fit = CmpLt %nul 8000
+If $f51_fit
+$f51_d1 = Add 16384 %pl
+_ = Call 36(1799, 33664, $f51_d1, %al)
+$f51_d2 = Add 16384 $f51_tot
+_ = Call 36(1799, 38500, $f51_d2, $f51_cr16)
+_ = Call 36(1799, 16384, 0, %nul)
+%rok = 1
+End
+End
+End
+$f51_rk = CmpEq %rok 1
+If $f51_rk
+$f51_cr20 = Call 50(%nul)
 %cur_ul = $f51_cr20
 %cur_m = 1
 %cur_bl = 0
 %cur_ct = 0
 %hops = Add %hops 1
-Br 2
+Br 3
+End
 End
 End
 $f51_lt21 = CmpLt $f51_w4 200

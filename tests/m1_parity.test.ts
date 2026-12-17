@@ -635,7 +635,23 @@ describe("M1.3 zca_http loopback HTTP/HTTPS, encrypted requests, cookies & multi
         const body = Buffer.concat(chunks);
         const urlObj = new URL(req.url || "/", "http://127.0.0.1");
 
-        if (urlObj.pathname === "/raw-echo") {
+        if (urlObj.pathname === "/redir-rel") {
+          res.statusCode = 302;
+          res.setHeader("Location", "/account/landing?x=1");
+          res.end("");
+          return;
+        }
+        if (urlObj.pathname === "/redir-protorel") {
+          res.statusCode = 302;
+          res.setHeader("Location", "//127.0.0.1:1/stolen");
+          res.end("");
+          return;
+        }
+        if (
+          urlObj.pathname === "/raw-echo" ||
+          urlObj.pathname.startsWith("/account/") ||
+          urlObj.pathname === "/account"
+        ) {
           res.setHeader("Set-Cookie", [
             "s_a=alpha; Path=/; Expires=Wed, 18 Mar 2026 10:00:00 GMT",
             "s_b=beta; Path=/; HttpOnly",
@@ -875,6 +891,58 @@ describe("M1.3 zca_http loopback HTTP/HTTPS, encrypted requests, cookies & multi
         "s_b",
       ]);
     }
+  });
+
+  test("RS #418: Origin/Referer https://id.zalo.me on /account/* (loopback), chat.zalo.me elsewhere", async () => {
+    for (const baseUrl of [
+      `http://127.0.0.1:${httpPort}`,
+      `https://127.0.0.1:${httpsPort}`,
+    ]) {
+      for (const p of ["/account/login?x=1", "/account?continue=a"]) {
+        const r = await runHarnessAsync(
+          ["http_raw", "1", `${baseUrl}${p}`, "2", "1"],
+        );
+        expect(r.exitCode).toBe(0);
+        const lines = r.stdout.split("\n");
+        expect(Number(lines[1])).toBe(200);
+        const body = JSON.parse(lines.slice(3).join("\n"));
+        expect(body.origin).toBe("https://id.zalo.me");
+        expect(body.referer).toBe(
+          "https://id.zalo.me/account?continue=https%3A%2F%2Fchat.zalo.me%2F",
+        );
+      }
+      const r2 = await runHarnessAsync(
+        ["http_raw", "1", `${baseUrl}/raw-echo`, "2", "1"],
+      );
+      const b2 = JSON.parse(r2.stdout.split("\n").slice(3).join("\n"));
+      expect(b2.origin).toBe("https://chat.zalo.me");
+      expect(b2.referer).toBe("https://chat.zalo.me/");
+    }
+  });
+
+  test("RS #418: relative Location redirect is followed; //host protocol-relative is refused", async () => {
+    const r = await runHarnessAsync([
+      "http_raw",
+      "1",
+      `http://127.0.0.1:${httpPort}/redir-rel`,
+      "2",
+      "1",
+    ]);
+    expect(r.exitCode).toBe(0);
+    const lines = r.stdout.split("\n");
+    expect(Number(lines[1])).toBe(200);
+    const body = JSON.parse(lines.slice(3).join("\n"));
+    expect(body.origin).toBe("https://id.zalo.me");
+
+    const r2 = await runHarnessAsync([
+      "http_raw",
+      "1",
+      `http://127.0.0.1:${httpPort}/redir-protorel`,
+      "2",
+      "1",
+    ]);
+    expect(r2.exitCode).toBe(0);
+    expect(Number(r2.stdout.split("\n")[0])).toBeLessThan(0);
   });
 
   test("request_encrypted session secret_key (GET & POST over HTTPS), cookie round-trip & key zeroize", async () => {
