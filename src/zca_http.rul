@@ -1219,7 +1219,7 @@ $f45_w6 = RegionLoad i64x1 17 3
 %tms = $f45_w6
 $f45_le7 = CmpLt %tms 1
 If $f45_le7
-%tms = 30000
+%tms = 10000
 End
 $f45_t8 = Div %tms 1000
 $f45_t9 = Rem %tms 1000
@@ -2992,7 +2992,7 @@ $f61_lt6 = CmpLt $f61_rlen5 128
 If $f61_lt6
 RegionNew i64x1 17 128
 End
-_ = RegionStore i64x1 17 3 30000
+_ = RegionStore i64x1 17 3 10000
 $f61_rlen7 = RegionLen 0
 $f61_lt8 = CmpLt $f61_rlen7 256
 If $f61_lt8

@@ -2115,7 +2115,7 @@ $f35_cse = CmpLt $f35_cs 0
 If $f35_cse
   Return $f35_cs
 End
-RegionStore i64x1 21 3 30000
+RegionStore i64x1 21 3 10000
 $f35_fn = Call 32(%out_off, 1)
 RegionStore i64x1 18 IDX_SEK_CAND 0
 $f35_fne = CmpLt $f35_fn 0
@@ -2171,7 +2171,7 @@ If $f37_bo
   Return ZCA_ERR_INVALID_ARG
 End
 _ = Call zcaa::init()
-RegionStore i64x1 21 3 30000
+RegionStore i64x1 21 3 10000
 $f37_cc = RegionLoad i64x1 18 IDX_COOKIE_COUNT
 $f37_cp = CmpGt $f37_cc 0
 $f37_nc = MaskNot $f37_cp
