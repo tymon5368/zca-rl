@@ -764,6 +764,12 @@ If $f60_has
         If $f60_in
           $f60_iv = Call json::read_i64($f60_ii)
           RegionStore i64x1 9 0 $f60_iv
+          $f60_xv = CmpGt $f60_iv 0
+          If $f60_xv
+            $f60_xf = RegionLoad i64x1 9 1030
+            $f60_xf2 = BitOr $f60_xf 1
+            RegionStore i64x1 9 1030 $f60_xf2
+          End
         Else
           $f60_it = CmpEq $f60_ik KIND_TRUE
           If $f60_it
@@ -783,6 +789,12 @@ If $f60_has
         If $f60_in_2
           $f60_iv_2 = Call json::read_i64($f60_ii_2)
           RegionStore i64x1 9 1 $f60_iv_2
+          $f60_xv2 = CmpGt $f60_iv_2 0
+          If $f60_xv2
+            $f60_xf3 = RegionLoad i64x1 9 1030
+            $f60_xf4 = BitOr $f60_xf3 2
+            RegionStore i64x1 9 1030 $f60_xf4
+          End
         Else
           $f60_it_2 = CmpEq $f60_ik_2 KIND_TRUE
           If $f60_it_2

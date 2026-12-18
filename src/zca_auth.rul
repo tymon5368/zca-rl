@@ -960,7 +960,7 @@ $f29_cv = RegionLoad i64x1 18 IDX_ZPW_VER
 $f29_cvp = CmpGt $f29_cv 0
 $f29_cv0 = MaskNot $f29_cvp
 If $f29_cv0
-  RegionStore i64x1 18 IDX_ZPW_VER 645
+  RegionStore i64x1 18 IDX_ZPW_VER 695
 End
 $f29_ct = RegionLoad i64x1 18 IDX_ZPW_TYPE
 $f29_ctp = CmpGt $f29_ct 0
@@ -983,7 +983,7 @@ $f30_cv = RegionLoad i64x1 18 IDX_ZPW_VER
 $f30_cvp = CmpGt $f30_cv 0
 $f30_cv0 = MaskNot $f30_cvp
 If $f30_cv0
-  RegionStore i64x1 18 IDX_ZPW_VER 645
+  RegionStore i64x1 18 IDX_ZPW_VER 695
 End
 $f30_ct = RegionLoad i64x1 18 IDX_ZPW_TYPE
 $f30_ctp = CmpGt $f30_ct 0

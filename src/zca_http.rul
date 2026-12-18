@@ -2679,7 +2679,7 @@ _ = Call 37(K_ZPW_VER_EQ.off, %o, K_ZPW_VER_EQ.len)
 $f59_w15 = RegionLoad i64x1 14 0
 $f59_le16 = CmpLt $f59_w15 1
 If $f59_le16
-$f59_cr17 = Call 39(%o, 645)
+$f59_cr17 = Call 39(%o, 695)
 %o = Add %o $f59_cr17
 Else
 $f59_cr18 = Call 39(%o, $f59_w15)

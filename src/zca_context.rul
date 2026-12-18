@@ -4,6 +4,12 @@
 # Exported Regions:
 #   zcactx.buf (u8:plain,  0..524288)  [393216..524288) reserved caller I/O scratch
 #   zcactx.idx (i64:plain, 0..2048)    [0]=zpw_ver,[1]=zpw_type,[2]=logged_in,[3]=cookie_count,[4]=ws_count,[5]=ws_cursor,[6]=tls_insecure_loopback
+#     RS #434: idx[1024..1535] = dynamic server settings (zca-js v2.4.0 getServerInfo / apiVersion):
+#              [1024]=ping_interval ms, [1025]=chunk_size_file bytes, [1026]=sp_mtn, [1027]=bkt, [1028]=has dr_config,
+#              [1029]=viewerKey length, [1030]=zpw ver/type set explicitly by caller (1 = skip live detection),
+#              [1031]=#close_and_retry codes, [1032]=#rotate codes, [1033]=apiVersion cache cursor,
+#              [1040..1055]=close_and_retry_codes, [1056..1071]=rotate_error_codes, [1100..1227]=viewerKey bytes,
+#              [1230..1241]=apiVersion cache (4 entries x {url hash, apiType, apiVersion}).
 #     RS #420: [7]=zpw_sek candidate slot k (0 = most specific cookie; zcaa retries k+1 on error_code 102),
 #              [8]=transient 'Set-Cookie deletes cookie' flag (Max-Age<=0 / Expires in the past),
 #              [9]=number of zpw_sek cookies that matched the LAST cookie_build_header call.
@@ -430,7 +436,7 @@ End -1
 
 # func 10: _apply_defaults() -> i64
 $fn_10 = Func 10
-_ = RegionStore i64x1 1 0 645
+_ = RegionStore i64x1 1 0 695
 _ = RegionStore i64x1 1 1 30
 _ = RegionStore i64x1 1 2 0
 _ = RegionStore i64x1 1 3 0
@@ -2036,6 +2042,17 @@ Block
 Loop proof=0
 $f24_ge3 = CmpGt %i 639
 BrIf $f24_ge3 1
+_ = RegionStore i64x1 1 %i 0
+%i = Add %i 1
+Br 0
+End
+End
+# RS #434: also clear the dynamic server-settings block idx[1024..1535]
+%i = 1024
+Block
+Loop proof=0
+$f24_ge4 = CmpGt %i 1535
+BrIf $f24_ge4 1
 _ = RegionStore i64x1 1 %i 0
 %i = Add %i 1
 Br 0
