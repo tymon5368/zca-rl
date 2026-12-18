@@ -202,6 +202,7 @@ proof auto rule=func_sig target=91 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=92 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=93 lo=0 hi=0 witness=i64
 proof auto rule=func_sig target=94 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=95 lo=0 hi=0 witness=i64
 proof 194 rule=func_region_effect func=19 slot=none pre=owned post=owned
 func_region_effect func=json::init slots=0..=3 pre=owned post=owned
 func_region_effect func=json::parse slots=0..=2 pre=owned post=owned
@@ -297,6 +298,7 @@ func_region_effect func=91 slots=none pre=owned post=owned
 func_region_effect func=92 slots=none pre=owned post=owned
 func_region_effect func=93 slots=0..=24 pre=owned post=owned
 func_region_effect func=94 slots=0,3..=24 pre=owned post=owned
+func_region_effect func=95 slots=0..=24 pre=owned post=owned
 
 data seg 0 {
   K_TRUE = "true"
@@ -640,6 +642,13 @@ data seg 0 {
   S_912 = "get_group_chat_history"
   S_913 = "{\x22groupMsgs\x22:[],\x22hasMore\x22:false,\x22isOld\x22:false}"
   S_914 = "0"
+  S_915 = "link"
+  S_916 = "/api/group/link/ginfo"
+  S_917 = "member_avatar_size"
+  S_918 = "memberPage"
+  S_919 = "mpage"
+  S_920 = "get_group_link_info"
+  S_921 = "member_page"
 }
 
 # func 19: pack_span
@@ -4277,6 +4286,12 @@ If $f176_m_cm
   $f176_r_cm = Call 93()
   Return $f176_r_cm
 End
+$f176_eq_gli = Call 30(%op_off, %op_len, S_920.off, S_920.len)
+$f176_m_gli = CmpEq $f176_eq_gli 1
+If $f176_m_gli
+  $f176_r_gli = Call 95()
+  Return $f176_r_gli
+End
 $f176_tbl = Call 90(%op_off, %op_len)
 $f176_tb_hit = CmpEq $f176_tbl -999999
 $f176_tb_ok = MaskNot $f176_tb_hit
@@ -4972,5 +4987,88 @@ If $f184_ifpre
 End
 $f184_len = Sub %o %oo
 End $f184_len
+
+# func 185: op_get_group_link_info (RS #443) -> GET group /api/group/link/ginfo
+# args: {link, memberPage|mpage|member_page?}
+$fn_185 = Func 95
+local %li = 0
+local %ll = 1
+local %lo = 2
+local %mi = 3
+local %mp = 4
+%li = Call 50(S_915.off, S_915.len)
+$f185_lm = CmpLt %li 0
+If $f185_lm
+  Return ZCA_ERR_INVALID_ARG
+End
+$f185_lk = Call json::node_kind(%li)
+$f185_ls = CmpEq $f185_lk KIND_STRING
+$f185_ns = MaskNot $f185_ls
+If $f185_ns
+  Return ZCA_ERR_INVALID_ARG
+End
+$f185_rlen = Call json::node_len(%li)
+$f185_big = CmpGt $f185_rlen 4096
+If $f185_big
+  Return ZCA_ERR_INVALID_ARG
+End
+%ll = Call json::unescape_str(%li, JSON_OUT_VAL)
+$f185_le = CmpLt %ll 1
+If $f185_le
+  Return ZCA_ERR_INVALID_ARG
+End
+%lo = JSON_OUT_VAL
+Block
+  Loop
+    $f185_lt1 = CmpGt %ll 0
+    $f185_dn1 = MaskNot $f185_lt1
+    BrIf $f185_dn1 1
+    $f185_b0 = RegionLoad u8x1 3 %lo
+    $f185_i0 = Cast $f185_b0
+    $f185_ws0 = CmpLt $f185_i0 33
+    $f185_nw0 = MaskNot $f185_ws0
+    BrIf $f185_nw0 1
+    %lo = Add %lo 1
+    %ll = Sub %ll 1
+    Br 0
+  End
+End
+Block
+  Loop
+    $f185_lt2 = CmpGt %ll 0
+    $f185_dn2 = MaskNot $f185_lt2
+    BrIf $f185_dn2 1
+    $f185_e1 = Add %lo %ll
+    $f185_e2 = Sub $f185_e1 1
+    $f185_b1 = RegionLoad u8x1 3 $f185_e2
+    $f185_i1 = Cast $f185_b1
+    $f185_ws1 = CmpLt $f185_i1 33
+    $f185_nw1 = MaskNot $f185_ws1
+    BrIf $f185_nw1 1
+    %ll = Sub %ll 1
+    Br 0
+  End
+End
+$f185_le2 = CmpLt %ll 1
+If $f185_le2
+  Return ZCA_ERR_INVALID_ARG
+End
+%mi = Call 51(S_918.off, S_918.len, S_919.off, S_919.len)
+$f185_mm = CmpLt %mi 0
+If $f185_mm
+  %mi = Call 50(S_921.off, S_921.len)
+End
+%mp = Call 53(%mi, 1)
+$f185_mp0 = CmpLt %mp 1
+If $f185_mp0
+  %mp = 1
+End
+_ = Call 31(0)
+_ = Call 89(S_915.off, S_915.len, %lo, %ll)
+_ = Call 87(S_235.off, S_235.len, 120)
+_ = Call 87(S_917.off, S_917.len, 120)
+_ = Call 87(S_919.off, S_919.len, %mp)
+$f185_rc = Call 29(131073, S_916.off, S_916.len, 0)
+End $f185_rc
 
 output $fn_176
