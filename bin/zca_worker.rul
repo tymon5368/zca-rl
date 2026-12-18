@@ -293,6 +293,8 @@ data seg 0 {
   S_40 = "zpw_type"
   S_41 = "loggedIn"
   S_42 = "logged_in"
+  S_VK1 = "viewerKey"
+  S_VK2 = "viewer_key"
   S_43 = "tlsInsecureLoopback"
   S_44 = "tls_insecure_loopback"
   S_45 = "cookies"
@@ -726,6 +728,7 @@ End $f59_i2
 # func 60: apply_ctx_args
 $fn_60 = Func 48
 local %args_len = 0
+local %vi = 1
 $f60_has = CmpGt %args_len 0
 If $f60_has
   _ = Call json::init()
@@ -803,6 +806,36 @@ If $f60_has
           $f60_if__2 = CmpEq $f60_ik_2 KIND_FALSE
           If $f60_if__2
             RegionStore i64x1 9 1 0
+          End
+        End
+      End
+      # RS #434: optional viewerKey (previous login's loginInfo.viewerkey) for the pre-session getServerInfo
+      $f60_vk = Call 47(S_VK1.off, S_VK1.len, S_VK2.off, S_VK2.len)
+      $f60_vk_ok = CmpGt $f60_vk -1
+      If $f60_vk_ok
+        $f60_vk_k = Call json::node_kind($f60_vk)
+        $f60_vk_s = CmpEq $f60_vk_k KIND_STRING
+        If $f60_vk_s
+          $f60_vk_l = Call json::unescape_str($f60_vk, 0)
+          $f60_vk_p = CmpGt $f60_vk_l 0
+          $f60_vk_q = CmpLt $f60_vk_l 129
+          $f60_vk_r = MaskAnd $f60_vk_p $f60_vk_q
+          If $f60_vk_r
+            %vi = 0
+            Block
+              Loop
+                $f60_vk_lt = CmpLt %vi $f60_vk_l
+                $f60_vk_dn = MaskNot $f60_vk_lt
+                BrIf $f60_vk_dn 1
+                $f60_vk_b = RegionLoad u8x1 3 %vi
+                $f60_vk_c = Cast $f60_vk_b
+                $f60_vk_d = Add 1100 %vi
+                RegionStore i64x1 9 $f60_vk_d $f60_vk_c
+                %vi = Add %vi 1
+                Br 0
+              End
+            End
+            RegionStore i64x1 9 1029 $f60_vk_l
           End
         End
       End
