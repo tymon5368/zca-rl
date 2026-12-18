@@ -1080,6 +1080,57 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     }
   });
 
+  test("RS #443: get_group_link_info GET /api/group/link/ginfo (default mpage=1, memberPage/mpage pagination, invalid link)", async () => {
+    const def = await client.rpc(190, "zca.get_group_link_info", { link: "https://zalo.me/g/abc123" });
+    expect(def.ok).toBe(true);
+    expect(lastReq().origMethod).toBe("GET");
+    expect(lastReq().pathname).toBe("/api/group/link/ginfo");
+    expect(lastReq().params).toEqual({
+      link: "https://zalo.me/g/abc123",
+      avatar_size: 120,
+      member_avatar_size: 120,
+      mpage: 1,
+    });
+
+    const pg2 = await client.rpc(191, "zca.get_group_link_info", { link: "https://zalo.me/g/abc123", memberPage: 2 });
+    expect(pg2.ok).toBe(true);
+    expect(lastReq().origMethod).toBe("GET");
+    expect(lastReq().pathname).toBe("/api/group/link/ginfo");
+    expect(lastReq().params).toEqual({
+      link: "https://zalo.me/g/abc123",
+      avatar_size: 120,
+      member_avatar_size: 120,
+      mpage: 2,
+    });
+
+    const pg3 = await client.rpc(192, "zca.get_group_link_info", { link: "  https://zalo.me/g/abc123  ", mpage: 3 });
+    expect(pg3.ok).toBe(true);
+    expect(lastReq().origMethod).toBe("GET");
+    expect(lastReq().pathname).toBe("/api/group/link/ginfo");
+    expect(lastReq().params).toEqual({
+      link: "https://zalo.me/g/abc123",
+      avatar_size: 120,
+      member_avatar_size: 120,
+      mpage: 3,
+    });
+
+    const pgZero = await client.rpc(193, "zca.get_group_link_info", { link: "https://zalo.me/g/abc123", memberPage: 0 });
+    expect(pgZero.ok).toBe(true);
+    expect(lastReq().params?.mpage).toBe(1);
+
+    const missing = await client.rpc(194, "zca.get_group_link_info", {});
+    expect(missing.ok).toBe(false);
+    expect(missing.code).toBe(-1);
+
+    const empty = await client.rpc(195, "zca.get_group_link_info", { link: "" });
+    expect(empty.ok).toBe(false);
+    expect(empty.code).toBe(-1);
+
+    const blank = await client.rpc(196, "zca.get_group_link_info", { link: "   \t " });
+    expect(blank.ok).toBe(false);
+    expect(blank.code).toBe(-1);
+  });
+
   test("Zalo API error_code != 0 propagates code=-9 and zaloCode in NDJSON envelope", async () => {
     nextErrorCode = 225;
     const res = await client.rpc(200, "zca.send_friend_request", { toid: "already_friend", msg: "hi" });
