@@ -108,6 +108,8 @@ interface RecordedReq {
   zpwVer: string | null;
   zpwType: string | null;
   params: Record<string, any> | null;
+  body?: string;
+  queryParamsRaw?: string | null;
   multipart?: {
     fieldName: string;
     fileName: string;
@@ -185,13 +187,16 @@ class StdioWorkerClient {
   }
 
   async rpc(id: number | string, op: string, args: Record<string, any> = {}): Promise<any> {
-    const payload = JSON.stringify({ id, op, args }) + "\n";
-    (this.proc.stdin as any).write(payload);
+    return this.rpcRaw(JSON.stringify({ id, op, args }), op);
+  }
+
+  async rpcRaw(jsonLine: string, label = "raw"): Promise<any> {
+    (this.proc.stdin as any).write(jsonLine + "\n");
     if (this.lines.length > 0) {
       return JSON.parse(this.lines.shift()!);
     }
     const line = await new Promise<string>((resolveLine, rejectLine) => {
-      const timer = setTimeout(() => rejectLine(new Error(`RPC timeout for op=${op}`)), 5000);
+      const timer = setTimeout(() => rejectLine(new Error(`RPC timeout for op=${label}`)), 5000);
       this.pending.push((l) => {
         clearTimeout(timer);
         resolveLine(l);
@@ -425,11 +430,13 @@ beforeAll(async () => {
 
       // Standard encrypted GET/POST Zalo API
       let encParam: string | null = null;
+      let bodyText = "";
+      const queryParamsRaw = url.searchParams.get("params");
       if (req.method === "GET") {
-        encParam = url.searchParams.get("params");
+        encParam = queryParamsRaw;
       } else {
-        const bodyText = await req.text();
-        encParam = new URLSearchParams(bodyText).get("params");
+        bodyText = await req.text();
+        encParam = new URLSearchParams(bodyText).get("params") ?? queryParamsRaw;
       }
       const params = encParam ? JSON.parse(aesCbcDecryptUtf8(activeSessionKey, encParam)) : null;
 
@@ -440,6 +447,8 @@ beforeAll(async () => {
         zpwVer: url.searchParams.get("zpw_ver"),
         zpwType: url.searchParams.get("zpw_type"),
         params,
+        body: bodyText,
+        queryParamsRaw,
       });
 
       if (url.pathname === "/keepalive") {
@@ -592,6 +601,18 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(wsReceivedFrames.some((f) => f.cmd === 510 && f.json.req_id === "req_1")).toBe(true);
     expect(wsReceivedFrames.some((f) => f.cmd === 610 && f.json.req_id === "req_2")).toBe(true);
 
+    // RS #434: worker ws.requestOld* honor lastMsgId / last_msg_id (zca-js requestOldMessages(threadType, lastMsgId))
+    const oldSince = await client.rpc(12, "ws.requestOldMessages", { threadType: 0, reqId: "req_3", lastMsgId: "9001" });
+    expect(oldSince.ok).toBe(true);
+    const oldSinceG = await client.rpc(13, "ws.requestOldMessages", { threadType: 1, reqId: "req_4", last_msg_id: "9002" });
+    expect(oldSinceG.ok).toBe(true);
+    const oldReactSince = await client.rpc(14, "ws.requestOldReactions", { threadType: 0, reqId: "req_5", lastMsgId: "9003" });
+    expect(oldReactSince.ok).toBe(true);
+    await Bun.sleep(150);
+    expect(wsReceivedFrames.some((f) => f.cmd === 510 && f.json.lastId === "9001")).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 511 && f.json.lastId === "9002")).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 610 && f.json.lastId === "9003")).toBe(true);
+
     const wsDisc = await client.rpc(11, "ws.disconnect", { code: 1000 });
     expect(wsDisc.ok).toBe(true);
   });
@@ -685,6 +706,83 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(lastReq().params?.fileId).toBe("file_554433");
   });
 
+  test("RS #434 quote: qmsgType per zca-js getClientMessageType + qmsgAttach per prepareQMSGAttach (group only)", async () => {
+    const typeCases: Array<[string, number]> = [
+      ["webchat", 1],
+      ["chat.voice", 31],
+      ["chat.photo", 32],
+      ["chat.sticker", 36],
+      ["chat.doodle", 37],
+      ["chat.recommended", 38],
+      ["chat.link", 38],
+      ["chat.location.new", 43],
+      ["chat.video.msg", 44],
+      ["share.file", 46],
+      ["chat.gif", 49],
+    ];
+    for (const [msgType, code] of typeCases) {
+      const r = await client.rpc(`qt_${msgType}`, "zca.send_message", {
+        threadId: "20002",
+        threadType: 0,
+        msg: "re",
+        quote: { uidFrom: "20002", msgId: "555111", cliMsgId: "555110", ts: 1700000000, ttl: 0, msgType, content: "x" },
+      });
+      expect(r.ok).toBe(true);
+      expect(lastReq().pathname).toBe("/api/message/quote");
+      expect(lastReq().params?.qmsgType).toBe(code);
+      expect(lastReq().params?.qmsgAttach).toBeUndefined(); // 1-1 quotes never carry qmsgAttach
+    }
+    const grp = (quote: Record<string, any>) =>
+      client.rpc("qg", "zca.send_message", { threadId: "g_9001", threadType: 1, msg: "re", quote: { uidFrom: "20002", msgId: "555111", cliMsgId: "555110", ts: 1700000000, ttl: 0, ...quote } });
+
+    // string content + propertyExt -> raw propertyExt
+    expect((await grp({ msgType: "webchat", content: "hi", propertyExt: { color: 0, size: 0 } })).ok).toBe(true);
+    expect(lastReq().pathname).toBe("/api/group/quote");
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({ color: 0, size: 0 });
+    expect(lastReq().params?.qmsgType).toBe(1);
+    // string content without propertyExt -> omitted
+    expect((await grp({ msgType: "webchat", content: "hi" })).ok).toBe(true);
+    expect(lastReq().params?.qmsgAttach).toBeUndefined();
+    // chat.todo -> fixed properties object
+    expect((await grp({ msgType: "chat.todo", content: { title: "t" } })).ok).toBe(true);
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({
+      properties: { color: 0, size: 0, type: 0, subType: 0, ext: '{"shouldParseLinkOrContact":0}' },
+    });
+    // media object -> content + thumbUrl(thumb) / oriUrl,normalUrl(href)
+    expect((await grp({ msgType: "chat.photo", content: { title: "pic", thumb: "https://t/x.jpg", href: "https://h/x.jpg" } })).ok).toBe(true);
+    expect(lastReq().params?.qmsgType).toBe(32);
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({
+      title: "pic",
+      thumb: "https://t/x.jpg",
+      href: "https://h/x.jpg",
+      thumbUrl: "https://t/x.jpg",
+      oriUrl: "https://h/x.jpg",
+      normalUrl: "https://h/x.jpg",
+    });
+    // numeric / non-object content -> "[]"
+    expect((await grp({ msgType: "chat.sticker", content: 7 })).ok).toBe(true);
+    expect(lastReq().params?.qmsgAttach).toBe("[]");
+  });
+
+  test("RS #434 [B3] create_group sends POST with encrypted params on URL query string and empty body", async () => {
+    const r = await client.rpc("cg1", "zca.create_group", { name: "Nhom Sales", members: ["30001", "30002"] });
+    expect(r.ok).toBe(true);
+    expect(lastReq().pathname).toBe("/api/group/create/v2");
+    expect(lastReq().origMethod).toBe("POST");
+    expect(lastReq().queryParamsRaw).toBeTruthy();
+    expect(lastReq().body).toBe("");
+    expect(lastReq().params?.gname).toBe("Nhom Sales");
+    expect(lastReq().params?.gdesc).toBeNull();
+    expect(lastReq().params?.members).toEqual(["30001", "30002"]);
+    expect(lastReq().params?.membersTypes).toEqual([-1, -1]);
+    expect(lastReq().params?.nameChanged).toBe(1);
+    expect(lastReq().params?.createLink).toBe(1);
+    expect(lastReq().params?.clientLang).toBeDefined();
+    expect(lastReq().params?.imei).toBeDefined();
+    expect(lastReq().params?.zsource).toBe(601);
+    expect(lastReq().params?.clientId).toBeDefined();
+  });
+
   test("Media: upload_attachment reads local PNG & 3-chunk binary file with real AES-256-CBC, zpw_ver/zpw_type, MD5 & PNG dimensions", async () => {
     const pngPath = join(tempDir, "sample.png");
     const pngBytes = createMinimalPng(640, 480);
@@ -710,9 +808,9 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(lastReq().multipart?.fileName).toBe("sample.png");
     expect(lastReq().multipart?.md5).toBe(expectedPngMd5);
 
-    // Multi-chunk binary file upload (chunkSize = 100, 250-byte file -> 3 chunks with real AES key reload & zeroize!)
+    // Multi-chunk binary file upload (chunkSize = 65536, 140 KiB file -> 3 chunks with real AES key reload & zeroize!)
     const binPath = join(tempDir, "contract.pdf");
-    const binBytes = new Uint8Array(250);
+    const binBytes = new Uint8Array(143360); // 140 KiB = 65536 + 65536 + 12288
     for (let i = 0; i < binBytes.length; i++) binBytes[i] = (i * 37) & 0xff;
     writeFileSync(binPath, binBytes);
     const expectedBinMd5 = createHash("md5").update(binBytes).digest("hex");
@@ -722,7 +820,7 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
       threadId: "g_9001",
       threadType: 1,
       filePath: binPath,
-      chunkSize: 100,
+      chunkSize: 65536,
     });
     expect(upFile.ok).toBe(true);
     expect(upFile.data.fileType).toBe("others");
@@ -736,8 +834,27 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(recorded[beforeCount]!.params?.chunkId).toBe(1);
     expect(recorded[beforeCount + 1]!.params?.chunkId).toBe(2);
     expect(recorded[beforeCount + 2]!.params?.chunkId).toBe(3);
-    expect(recorded[beforeCount]!.multipart?.bytesLen).toBe(100);
-    expect(recorded[beforeCount + 2]!.multipart?.bytesLen).toBe(50);
+    expect(recorded[beforeCount]!.multipart?.bytesLen).toBe(65536);
+    expect(recorded[beforeCount + 1]!.multipart?.bytesLen).toBe(65536);
+    expect(recorded[beforeCount + 2]!.multipart?.bytesLen).toBe(12288);
+
+    // [B2] Out-of-range / non-number RPC chunkSize falls back to 2 MiB (no 250-req storm, no i64 overflow)
+    const edgePath = join(tempDir, "edge.bin");
+    const edgeBytes = new Uint8Array(250);
+    for (let i = 0; i < edgeBytes.length; i++) edgeBytes[i] = (i * 17) & 0xff;
+    writeFileSync(edgePath, edgeBytes);
+    const rawCases = ["0", "-1", "1", "true", `"100"`, "65535", "8388609", "1099511627776", "9223372036854775807"];
+    for (let idx = 0; idx < rawCases.length; idx++) {
+      const cVal = rawCases[idx]!;
+      const b0 = recorded.length;
+      const line = `{"id":"b2_${idx}","op":"zca.upload_attachment","args":{"threadId":"g_9001","threadType":1,"filePath":${JSON.stringify(edgePath)},"chunkSize":${cVal}}}`;
+      const res = await client.rpcRaw(line, `upload_b2_${cVal}`);
+      expect(res.ok).toBe(true);
+      expect(res.data.fileId).toBe("file_554433");
+      expect(res.data.totalChunks).toBe(1);
+      expect(recorded.length - b0).toBe(1);
+      expect(recorded[b0]!.multipart?.bytesLen).toBe(250);
+    }
   });
 
   test("Messaging ops: forward_message, undo, delete_message, set_reaction/add_reaction, send_seen, send_typing, stickers, parse_link", async () => {
@@ -1112,7 +1229,7 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
       const q = capturedLoginQuery!;
       expect(q.enc_ver).toBe("v2");
       expect(q.type).toBe("30");
-      expect(q.client_version).toBe("645");
+      expect(q.client_version).toBe("695");
       expect(q.nretry).toBe("0");
       const expectedSign = createHash("md5")
         .update("zsecuregetlogininfo" + q.client_version + q.enc_ver + q.params + q.type + q.zcid + q.zcid_ext)

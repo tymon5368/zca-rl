@@ -82,6 +82,12 @@ const FLD_WS_KEY = 7
 const IDX_ZPW_VER = 0
 const IDX_ZPW_TYPE = 1
 const IDX_TLS_LOOPBACK = 6
+# RS #434: server-provided settings (getServerInfo) stored by zca_auth in zcactx.idx
+const IDX_PING_MS = 1024
+const IDX_NRETRY = 1031
+const IDX_NROTATE = 1032
+const IDX_RETRY0 = 1040
+const IDX_ROTATE0 = 1056
 
 # POSIX / Linux x86_64 constants
 const SOCK_STREAM = 1
@@ -375,7 +381,7 @@ func_region_effect func=51 slots=6..=8,25,26 pre=owned post=owned
 func_region_effect func=52 slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=53 slots=6..=8,25,26 pre=owned post=owned
 func_region_effect func=54 slots=6..=8,16..=18,25,26 pre=owned post=owned
-func_region_effect func=55 slots=6..=8,16..=18,25,26 pre=owned post=owned
+func_region_effect func=55 slots=6..=8,16..=18,25,26,24 pre=owned post=owned
 func_region_effect func=56 slots=6..=8,16..=18,25,26 pre=owned post=owned
 func_region_effect func=57 slots=24..=26 pre=owned post=owned
 func_region_effect func=58 slots=2..=8,16..=26 pre=owned post=owned
@@ -1093,6 +1099,8 @@ local %pos = 2
 local %retry = 3
 local %rotate = 4
 local %jlen = 5
+local %i = 6
+local %n = 7
 _ = Call 54(%code, 0)
 %retry = 0
 %rotate = 0
@@ -1126,6 +1134,68 @@ Else
       Else
         %pos = Call 46(S_R_OTHER.off, S_R_OTHER.len, %pos)
       End
+    End
+  End
+End
+# RS #434: close_and_retry_codes / rotate_error_codes from getServerInfo (never for 1000 normal / 3000 duplicate)
+$f55_nn1 = CmpEq %code 1000
+$f55_nn2 = CmpEq %code 3000
+$f55_nn = MaskOr $f55_nn1 $f55_nn2
+$f55_lk = MaskNot $f55_nn
+If $f55_lk
+  %i = 0
+  %n = RegionLoad i64x1 24 IDX_NRETRY
+  $f55_nc = CmpGt %n 16
+  If $f55_nc
+    %n = 16
+  End
+  Block
+    Loop
+      $f55_l1 = CmpLt %i %n
+      $f55_l2 = MaskNot $f55_l1
+      BrIf $f55_l2 1
+      $f55_ix = Add IDX_RETRY0 %i
+      $f55_cv = RegionLoad i64x1 24 $f55_ix
+      $f55_eq = CmpEq $f55_cv %code
+      If $f55_eq
+        $f55_nw = CmpEq %retry 0
+        If $f55_nw
+          $f55_rc5 = RegionLoad i64x1 26 WS_ST_RETRY_CNT
+          $f55_rc6 = Add $f55_rc5 1
+          RegionStore i64x1 26 WS_ST_RETRY_CNT $f55_rc6
+        End
+        %retry = 1
+      End
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  %i = 0
+  %n = RegionLoad i64x1 24 IDX_NROTATE
+  $f55_nc2 = CmpGt %n 16
+  If $f55_nc2
+    %n = 16
+  End
+  Block
+    Loop
+      $f55_m1 = CmpLt %i %n
+      $f55_m2 = MaskNot $f55_m1
+      BrIf $f55_m2 1
+      $f55_jx = Add IDX_ROTATE0 %i
+      $f55_rv = RegionLoad i64x1 24 $f55_jx
+      $f55_req = CmpEq $f55_rv %code
+      If $f55_req
+        $f55_nw2 = CmpEq %retry 0
+        If $f55_nw2
+          $f55_rc7 = RegionLoad i64x1 26 WS_ST_RETRY_CNT
+          $f55_rc8 = Add $f55_rc7 1
+          RegionStore i64x1 26 WS_ST_RETRY_CNT $f55_rc8
+        End
+        %retry = 1
+        %rotate = 1
+      End
+      %i = Add %i 1
+      Br 0
     End
   End
 End
@@ -1512,7 +1582,7 @@ $f57_zv0 = MaskNot $f57_zvp
 local %zver = 10
 %zver = $f57_zv
 If $f57_zv0
-  %zver = 645
+  %zver = 695
 End
 $f57_pcur3 = Call 48(%zver, $f57_pcur2)
 $f57_pcur4 = Call 46(S_Q_TYPE.off, S_Q_TYPE.len, $f57_pcur3)
@@ -2821,6 +2891,14 @@ $f62_ns = SysClockGettime 1
 %now_ms = Div $f62_ns 1000000
 %last_p = RegionLoad i64x1 26 WS_ST_LAST_PING
 %pint = RegionLoad i64x1 26 WS_ST_PING_MS
+# RS #434: server ping_interval (getServerInfo, ms) overrides the default when sane (1s..5min)
+$f62_sp = RegionLoad i64x1 24 IDX_PING_MS
+$f62_sp1 = CmpGt $f62_sp 999
+$f62_sp2 = CmpLt $f62_sp 300001
+$f62_sp3 = MaskAnd $f62_sp1 $f62_sp2
+If $f62_sp3
+  %pint = $f62_sp
+End
 $f62_el = Sub %now_ms %last_p
 $f62_dp1 = CmpGt %pint 0
 $f62_dp2 = CmpLt $f62_el %pint

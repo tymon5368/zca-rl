@@ -1280,7 +1280,7 @@ $f44_cr283 = Call 36(0, $f44_cr3, C_CTX_FIELDS.off, C_CTX_FIELDS.len)
 $f44_eq284 = CmpEq $f44_cr283 1
 If $f44_eq284
 $f44_w285 = RegionLoad i64x1 14 0
-$f44_eq286 = CmpEq $f44_w285 645
+$f44_eq286 = CmpEq $f44_w285 695
 $f44_nm287 = MaskNot $f44_eq286
 $f44_w288 = RegionLoad i64x1 14 1
 $f44_eq289 = CmpEq $f44_w288 30

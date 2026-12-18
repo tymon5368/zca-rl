@@ -973,7 +973,7 @@ describe("M1.3 zca_http loopback HTTP/HTTPS, encrypted requests, cookies & multi
       expect(zaloEc).toBe(0);
       expect(body.ok).toBe(true);
       expect(body.echo).toEqual(payload);
-      expect(body.zpwVer).toBe("645");
+      expect(body.zpwVer).toBe("695");
       expect(body.zpwType).toBe("30");
       expect(body.cookie).toContain("pre_ck=hello_jar");
       expect(cookies.some((c: { name: string }) => c.name === "resp_ck")).toBe(

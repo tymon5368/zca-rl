@@ -2679,7 +2679,7 @@ _ = Call 37(K_ZPW_VER_EQ.off, %o, K_ZPW_VER_EQ.len)
 $f59_w15 = RegionLoad i64x1 14 0
 $f59_le16 = CmpLt $f59_w15 1
 If $f59_le16
-$f59_cr17 = Call 39(%o, 645)
+$f59_cr17 = Call 39(%o, 695)
 %o = Add %o $f59_cr17
 Else
 $f59_cr18 = Call 39(%o, $f59_w15)
@@ -3422,8 +3422,13 @@ _ = Call 36(2567, 0, $f63_t120, 32)
 End
 local %resp_len = 16
 local %q_seen = 17
+# RS #434: flags bit 32 (FLAGS_QUERY_PARAMS) sends params in the URL query string with an empty body (e.g. POST /api/group/create/v2).
 $f63_eq121 = CmpEq %method 1
-If $f63_eq121
+$f63_qp = BitAnd %flags 32
+$f63_qpz = CmpEq $f63_qp 0
+$f63_qpn = MaskNot $f63_qpz
+$f63_useq = MaskOr $f63_eq121 $f63_qpn
+If $f63_useq
 $f63_gt122 = CmpGt %qlen 0
 If $f63_gt122
 $f63_t123 = Add %qlen 1
@@ -3463,7 +3468,7 @@ _ = RegionStore u8x1 7 %cur_ul $f63_sepc
 _ = Call 36(1799, 49152, %cur_ul, %qlen)
 %cur_ul = Add %cur_ul %qlen
 End
-$f63_cr127 = Call 51(1, %cur_ul, 0, 0)
+$f63_cr127 = Call 51(%method, %cur_ul, 0, 0)
 %resp_len = $f63_cr127
 Else
 $f63_cr128 = Call 31(6, %qlen, 67108864)

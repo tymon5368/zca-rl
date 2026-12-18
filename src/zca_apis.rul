@@ -510,6 +510,24 @@ data seg 0 {
   S_297 = "/api/group/create/v2"
   S_298 = "memberTypes"
   S_299 = "/api/group/invite/v2"
+  S_QT_VOICE = "chat.voice"
+  S_QT_PHOTO = "chat.photo"
+  S_QT_STICKER = "chat.sticker"
+  S_QT_DOODLE = "chat.doodle"
+  S_QT_RECOMM = "chat.recommended"
+  S_QT_LINK = "chat.link"
+  S_QT_LOC = "chat.location.new"
+  S_QT_VIDEO = "chat.video.msg"
+  S_QT_FILE = "share.file"
+  S_QT_GIF = "chat.gif"
+  S_QT_TODO = "chat.todo"
+  S_QT_PEXT = "propertyExt"
+  S_QT_THUMB = "thumb"
+  S_QT_HREF = "href"
+  S_QT_THUMBURL = "thumbUrl"
+  S_QT_ORIURL = "oriUrl"
+  S_QT_NORMURL = "normalUrl"
+  S_QT_TODO_ATT = "{\"properties\":{\"color\":0,\"size\":0,\"type\":0,\"subType\":0,\"ext\":\"{\\\"shouldParseLinkOrContact\\\":0}\"}}"
   S_322 = "[]"
   S_345 = "board_type"
   S_346 = "last_id"
@@ -1845,6 +1863,11 @@ local %i = 13
 local %item = 14
 local %u_len = 15
 local %p_span = 16
+local %qtype = 17
+local %qc_i = 18
+local %qc_kind = 19
+local %att_len = 20
+local %qk = 21
 %is_grp = Call 55()
 $f102_cid_i = Call 51(S_63.off, S_63.len, S_64.off, S_64.len)
 $f102_now = Call 20()
@@ -2165,7 +2188,64 @@ If $f102_q_ok
     $f102_qt12_i = Call 49(%q_idx, S_89.off, S_89.len)
     $f102_qt12_v = Call 53($f102_qt12_i, 0)
     _ = Call 87(S_130.off, S_130.len, $f102_qt12_v)
-_ = Call 87(S_128.off, S_128.len, 1)
+# RS #434 (zca-js v2.4.0): qmsgType = getClientMessageType(quote.msgType)
+%qtype = 1
+$f102_qmt_i = Call 49(%q_idx, S_168.off, S_168.len)
+$f102_qmt_l = Call 52($f102_qmt_i, JSON_OUT_VAL)
+$f102_qmt_ok = CmpGt $f102_qmt_l -1
+If $f102_qmt_ok
+  $f102_qm1 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_VOICE.off, S_QT_VOICE.len)
+  $f102_qc1 = CmpEq $f102_qm1 1
+  If $f102_qc1
+    %qtype = 31
+  End
+  $f102_qm2 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_PHOTO.off, S_QT_PHOTO.len)
+  $f102_qc2 = CmpEq $f102_qm2 1
+  If $f102_qc2
+    %qtype = 32
+  End
+  $f102_qm3 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_STICKER.off, S_QT_STICKER.len)
+  $f102_qc3 = CmpEq $f102_qm3 1
+  If $f102_qc3
+    %qtype = 36
+  End
+  $f102_qm4 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_DOODLE.off, S_QT_DOODLE.len)
+  $f102_qc4 = CmpEq $f102_qm4 1
+  If $f102_qc4
+    %qtype = 37
+  End
+  $f102_qm5 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_RECOMM.off, S_QT_RECOMM.len)
+  $f102_qc5 = CmpEq $f102_qm5 1
+  If $f102_qc5
+    %qtype = 38
+  End
+  $f102_qm6 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_LINK.off, S_QT_LINK.len)
+  $f102_qc6 = CmpEq $f102_qm6 1
+  If $f102_qc6
+    %qtype = 38
+  End
+  $f102_qm7 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_LOC.off, S_QT_LOC.len)
+  $f102_qc7 = CmpEq $f102_qm7 1
+  If $f102_qc7
+    %qtype = 43
+  End
+  $f102_qm8 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_VIDEO.off, S_QT_VIDEO.len)
+  $f102_qc8 = CmpEq $f102_qm8 1
+  If $f102_qc8
+    %qtype = 44
+  End
+  $f102_qm9 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_FILE.off, S_QT_FILE.len)
+  $f102_qc9 = CmpEq $f102_qm9 1
+  If $f102_qc9
+    %qtype = 46
+  End
+  $f102_qm10 = Call 30(JOUT_TAG_VAL, $f102_qmt_l, S_QT_GIF.off, S_QT_GIF.len)
+  $f102_qc10 = CmpEq $f102_qm10 1
+  If $f102_qc10
+    %qtype = 49
+  End
+End
+_ = Call 87(S_128.off, S_128.len, %qtype)
     $f102_qc_i = Call 49(%q_idx, S_124.off, S_124.len)
     $f102_qc_l = Call 52($f102_qc_i, JSON_OUT_VAL)
     _ = Call 35(0, S_131.off, S_131.len)
@@ -2176,11 +2256,116 @@ _ = Call 87(S_128.off, S_128.len, 1)
       _ = Call 32(34)
       _ = Call 32(34)
     End
+    # RS #434 (zca-js v2.4.0): group quote -> qmsgAttach = JSON.stringify(prepareQMSGAttach(quote))
     If $f102_ig2
-_ = Call 35(0, S_132.off, S_132.len)
-_ = Call 32(34)
-_ = Call 34(0, S_133.off, S_133.len)
-_ = Call 32(34)
+      %qc_i = $f102_qc_i
+      %qc_kind = 0
+      $f102_qck_ok = CmpGt %qc_i -1
+      If $f102_qck_ok
+        %qc_kind = Call json::node_kind(%qc_i)
+      End
+      RegionStore i64x1 15 3 SUB_A_BASE
+      %att_len = -1
+      $f102_isstr = CmpEq %qc_kind KIND_STRING
+      If $f102_isstr
+        # string content -> quote.propertyExt (omitted when absent)
+        $f102_pe_i = Call 49(%q_idx, S_QT_PEXT.off, S_QT_PEXT.len)
+        $f102_pe_ok = CmpGt $f102_pe_i -1
+        If $f102_pe_ok
+          $f102_pe_k = Call json::node_kind($f102_pe_i)
+          $f102_pe_o = CmpEq $f102_pe_k KIND_OBJECT
+          $f102_pe_a = CmpEq $f102_pe_k KIND_ARRAY
+          $f102_pe_v = MaskOr $f102_pe_o $f102_pe_a
+          If $f102_pe_v
+            $f102_pe_off = Call json::node_off($f102_pe_i)
+            $f102_pe_len = Call json::node_len($f102_pe_i)
+            _ = Call 40($f102_pe_off, $f102_pe_len)
+            $f102_pe_c = RegionLoad i64x1 15 3
+            %att_len = Sub $f102_pe_c SUB_A_BASE
+          End
+        End
+      Else
+        # chat.todo -> fixed properties object
+        $f102_td_i = Call 49(%q_idx, S_168.off, S_168.len)
+        $f102_td_l = Call 52($f102_td_i, JSON_OUT_VAL)
+        $f102_td_m = Call 30(JOUT_TAG_VAL, $f102_td_l, S_QT_TODO.off, S_QT_TODO.len)
+        $f102_is_td = CmpEq $f102_td_m 1
+        If $f102_is_td
+          _ = Call 34(1, S_QT_TODO_ATT.off, S_QT_TODO_ATT.len)
+          $f102_td_c = RegionLoad i64x1 15 3
+          %att_len = Sub $f102_td_c SUB_A_BASE
+        Else
+          # media/object content: {...content, thumbUrl: thumb, oriUrl: href, normalUrl: href}
+          $f102_isobj = CmpEq %qc_kind KIND_OBJECT
+          If $f102_isobj
+            $f102_co_off = Call json::node_off(%qc_i)
+            $f102_co_len = Call json::node_len(%qc_i)
+            $f102_co_ok = CmpGt $f102_co_len 1
+            If $f102_co_ok
+              _ = Call 40($f102_co_off, $f102_co_len)
+              # drop the closing brace (and trailing blanks before it) so extra keys can be appended
+              $f102_cp = RegionLoad i64x1 15 3
+              %qk = Sub $f102_cp 1
+              Block
+                Loop
+                  $f102_ck_lo = CmpLt %qk SUB_A_BASE
+                  BrIf $f102_ck_lo 1
+                  $f102_ck_b = RegionLoad u8x1 13 %qk
+                  $f102_ck_c = Cast $f102_ck_b
+                  $f102_ck_br = CmpEq $f102_ck_c 125
+                  BrIf $f102_ck_br 1
+                  %qk = Sub %qk 1
+                  Br 0
+                End
+              End
+              Block
+                Loop
+                  $f102_cw_lo = CmpLt %qk SUB_A_BASE
+                  BrIf $f102_cw_lo 1
+                  $f102_cw_p = Sub %qk 1
+                  $f102_cw_lo2 = CmpLt $f102_cw_p SUB_A_BASE
+                  BrIf $f102_cw_lo2 1
+                  $f102_cw_b = RegionLoad u8x1 13 $f102_cw_p
+                  $f102_cw_c = Cast $f102_cw_b
+                  $f102_cw_ws = CmpGt $f102_cw_c 32
+                  BrIf $f102_cw_ws 1
+                  %qk = Sub %qk 1
+                  Br 0
+                End
+              End
+              $f102_qk_ok = CmpGt %qk SUB_A_BASE
+              If $f102_qk_ok
+                RegionStore i64x1 15 3 %qk
+                $f102_th_i = Call 49(%qc_i, S_QT_THUMB.off, S_QT_THUMB.len)
+                $f102_th_l = Call 52($f102_th_i, JSON_OUT_VAL)
+                $f102_th_ok = CmpGt $f102_th_l -1
+                If $f102_th_ok
+                  _ = Call 35(1, S_QT_THUMBURL.off, S_QT_THUMBURL.len)
+                  _ = Call 44(1, 0, JSON_OUT_VAL, $f102_th_l)
+                End
+                $f102_hr_i = Call 49(%qc_i, S_QT_HREF.off, S_QT_HREF.len)
+                $f102_hr_l = Call 52($f102_hr_i, JSON_OUT_VAL)
+                $f102_hr_ok = CmpGt $f102_hr_l -1
+                If $f102_hr_ok
+                  _ = Call 35(1, S_QT_ORIURL.off, S_QT_ORIURL.len)
+                  _ = Call 44(1, 0, JSON_OUT_VAL, $f102_hr_l)
+                  _ = Call 35(1, S_QT_NORMURL.off, S_QT_NORMURL.len)
+                  _ = Call 44(1, 0, JSON_OUT_VAL, $f102_hr_l)
+                End
+                %att_len = Call 38(1)
+              End
+            End
+          Else
+            _ = Call 34(1, S_322.off, S_322.len)
+            $f102_nb_c = RegionLoad i64x1 15 3
+            %att_len = Sub $f102_nb_c SUB_A_BASE
+          End
+        End
+      End
+      $f102_att_ok2 = CmpGt %att_len 0
+      If $f102_att_ok2
+        _ = Call 88(S_132.off, S_132.len, SUB_A_BASE, %att_len)
+      End
     End
   End
 End
@@ -2298,8 +2483,35 @@ Else
   End
 End
 $f103_cszi = Call 50(S_143.off, S_143.len)
-%chunk_sz = Call 53($f103_cszi, 2097152)
-$f103_csz_bad = CmpLt %chunk_sz 1
+# RS #434: default chunk = server sharefile.chunk_size_file (getServerInfo) in [64 KiB..8 MiB], else 2 MiB
+$f103_srv = RegionLoad i64x1 9 1025
+$f103_srv_lo = CmpGt $f103_srv 65535
+$f103_srv_hi = CmpLt $f103_srv 8388609
+$f103_srv_ok = MaskAnd $f103_srv_lo $f103_srv_hi
+%chunk_sz = 2097152
+If $f103_srv_ok
+  %chunk_sz = $f103_srv
+End
+$f103_ch_has = CmpGt $f103_cszi -1
+If $f103_ch_has
+  $f103_ch_k = Call json::node_kind($f103_cszi)
+  $f103_ch_isn = CmpEq $f103_ch_k KIND_NUMBER
+  If $f103_ch_isn
+    $f103_ch_v = Call json::read_i64($f103_cszi)
+    $f103_ch_st = Call json::last_status()
+    $f103_ch_ok = CmpEq $f103_ch_st 0
+    $f103_ch_lo = CmpGt $f103_ch_v 65535
+    $f103_ch_hi = CmpLt $f103_ch_v 8388609
+    $f103_ch_rng = MaskAnd $f103_ch_lo $f103_ch_hi
+    $f103_ch_all = MaskAnd $f103_ch_ok $f103_ch_rng
+    If $f103_ch_all
+      %chunk_sz = $f103_ch_v
+    End
+  End
+End
+$f103_csz_lo = CmpLt %chunk_sz 65536
+$f103_csz_hi = CmpGt %chunk_sz 8388608
+$f103_csz_bad = MaskOr $f103_csz_lo $f103_csz_hi
 If $f103_csz_bad
   %chunk_sz = 2097152
 End
@@ -3483,7 +3695,7 @@ _ = Call 87(S_295.off, S_295.len, 1)
 _ = Call 48(S_296.off, S_296.len)
 _ = Call 47()
 _ = Call 87(S_95.off, S_95.len, 601)
-$f134_rc_1 = Call 29(131074, S_297.off, S_297.len, 0)
+$f134_rc_1 = Call 29(131074, S_297.off, S_297.len, 32)
 End $f134_rc_1
 
 # func 135: op_add_user_to_group
