@@ -592,6 +592,18 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(wsReceivedFrames.some((f) => f.cmd === 510 && f.json.req_id === "req_1")).toBe(true);
     expect(wsReceivedFrames.some((f) => f.cmd === 610 && f.json.req_id === "req_2")).toBe(true);
 
+    // RS #434: worker ws.requestOld* honor lastMsgId / last_msg_id (zca-js requestOldMessages(threadType, lastMsgId))
+    const oldSince = await client.rpc(12, "ws.requestOldMessages", { threadType: 0, reqId: "req_3", lastMsgId: "9001" });
+    expect(oldSince.ok).toBe(true);
+    const oldSinceG = await client.rpc(13, "ws.requestOldMessages", { threadType: 1, reqId: "req_4", last_msg_id: "9002" });
+    expect(oldSinceG.ok).toBe(true);
+    const oldReactSince = await client.rpc(14, "ws.requestOldReactions", { threadType: 0, reqId: "req_5", lastMsgId: "9003" });
+    expect(oldReactSince.ok).toBe(true);
+    await Bun.sleep(150);
+    expect(wsReceivedFrames.some((f) => f.cmd === 510 && f.json.lastId === "9001")).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 511 && f.json.lastId === "9002")).toBe(true);
+    expect(wsReceivedFrames.some((f) => f.cmd === 610 && f.json.lastId === "9003")).toBe(true);
+
     const wsDisc = await client.rpc(11, "ws.disconnect", { code: 1000 });
     expect(wsDisc.ok).toBe(true);
   });
@@ -683,6 +695,77 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(r5.ok).toBe(true);
     expect(lastReq().pathname).toBe("/api/group/asyncfile/msg");
     expect(lastReq().params?.fileId).toBe("file_554433");
+  });
+
+  test("RS #434 quote: qmsgType per zca-js getClientMessageType + qmsgAttach per prepareQMSGAttach (group only)", async () => {
+    const typeCases: Array<[string, number]> = [
+      ["webchat", 1],
+      ["chat.voice", 31],
+      ["chat.photo", 32],
+      ["chat.sticker", 36],
+      ["chat.doodle", 37],
+      ["chat.recommended", 38],
+      ["chat.link", 38],
+      ["chat.location.new", 43],
+      ["chat.video.msg", 44],
+      ["share.file", 46],
+      ["chat.gif", 49],
+    ];
+    for (const [msgType, code] of typeCases) {
+      const r = await client.rpc(`qt_${msgType}`, "zca.send_message", {
+        threadId: "20002",
+        threadType: 0,
+        msg: "re",
+        quote: { uidFrom: "20002", msgId: "555111", cliMsgId: "555110", ts: 1700000000, ttl: 0, msgType, content: "x" },
+      });
+      expect(r.ok).toBe(true);
+      expect(lastReq().pathname).toBe("/api/message/quote");
+      expect(lastReq().params?.qmsgType).toBe(code);
+      expect(lastReq().params?.qmsgAttach).toBeUndefined(); // 1-1 quotes never carry qmsgAttach
+    }
+    const grp = (quote: Record<string, any>) =>
+      client.rpc("qg", "zca.send_message", { threadId: "g_9001", threadType: 1, msg: "re", quote: { uidFrom: "20002", msgId: "555111", cliMsgId: "555110", ts: 1700000000, ttl: 0, ...quote } });
+
+    // string content + propertyExt -> raw propertyExt
+    expect((await grp({ msgType: "webchat", content: "hi", propertyExt: { color: 0, size: 0 } })).ok).toBe(true);
+    expect(lastReq().pathname).toBe("/api/group/quote");
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({ color: 0, size: 0 });
+    expect(lastReq().params?.qmsgType).toBe(1);
+    // string content without propertyExt -> omitted
+    expect((await grp({ msgType: "webchat", content: "hi" })).ok).toBe(true);
+    expect(lastReq().params?.qmsgAttach).toBeUndefined();
+    // chat.todo -> fixed properties object
+    expect((await grp({ msgType: "chat.todo", content: { title: "t" } })).ok).toBe(true);
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({
+      properties: { color: 0, size: 0, type: 0, subType: 0, ext: '{"shouldParseLinkOrContact":0}' },
+    });
+    // media object -> content + thumbUrl(thumb) / oriUrl,normalUrl(href)
+    expect((await grp({ msgType: "chat.photo", content: { title: "pic", thumb: "https://t/x.jpg", href: "https://h/x.jpg" } })).ok).toBe(true);
+    expect(lastReq().params?.qmsgType).toBe(32);
+    expect(JSON.parse(lastReq().params?.qmsgAttach)).toEqual({
+      title: "pic",
+      thumb: "https://t/x.jpg",
+      href: "https://h/x.jpg",
+      thumbUrl: "https://t/x.jpg",
+      oriUrl: "https://h/x.jpg",
+      normalUrl: "https://h/x.jpg",
+    });
+    // numeric / non-object content -> "[]"
+    expect((await grp({ msgType: "chat.sticker", content: 7 })).ok).toBe(true);
+    expect(lastReq().params?.qmsgAttach).toBe("[]");
+  });
+
+  test("RS #434 create_group params match zca-js createGroup (name/members/avatar-less)", async () => {
+    const r = await client.rpc("cg1", "zca.create_group", { name: "Nhom Sales", members: ["30001", "30002"] });
+    expect(r.ok).toBe(true);
+    expect(lastReq().pathname).toBe("/api/group/create/v2");
+    expect(lastReq().origMethod).toBe("POST");
+    expect(lastReq().params?.gname).toBe("Nhom Sales");
+    expect(lastReq().params?.members).toEqual(["30001", "30002"]);
+    expect(lastReq().params?.membersTypes).toEqual([-1, -1]);
+    expect(lastReq().params?.nameChanged).toBe(1);
+    expect(lastReq().params?.createLink).toBe(1);
+    expect(lastReq().params?.clientId).toBeDefined();
   });
 
   test("Media: upload_attachment reads local PNG & 3-chunk binary file with real AES-256-CBC, zpw_ver/zpw_type, MD5 & PNG dimensions", async () => {

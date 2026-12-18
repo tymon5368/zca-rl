@@ -2357,6 +2357,8 @@ _ = Call 87(S_128.off, S_128.len, %qtype)
             End
           Else
             _ = Call 34(1, S_322.off, S_322.len)
+            $f102_nb_c = RegionLoad i64x1 15 3
+            %att_len = Sub $f102_nb_c SUB_A_BASE
           End
         End
       End
