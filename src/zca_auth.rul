@@ -274,7 +274,7 @@ func_region_effect func=zcactx::service_map_load_json slots=17,18 pre=owned post
 func_region_effect func=zcactx::service_get_url slots=17,18 pre=owned post=owned
 func_region_effect func=zcah::request_raw slots=4..=21 pre=owned post=owned
 func_region_effect func=zcah::request_encrypted slots=4..=21 pre=owned post=owned
-func_region_effect func=json::arr_get slots=3 pre=owned post=owned
+func_region_effect func=json::arr_get slots=1 pre=owned post=owned
 
 # ---- Internal Function Region Effects ----
 func_region_effect func=18 slots=none pre=owned post=owned
