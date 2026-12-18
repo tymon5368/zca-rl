@@ -173,6 +173,16 @@ data seg 0 {
   S_P_CTX4 = " zpw_ver="
   S_P_CTX5 = " has_sk="
   S_P_CTX6 = " uid="
+  S_P_SET0 = "SET ping="
+  S_P_SET1 = " chunk="
+  S_P_SET2 = " nretry="
+  S_P_SET3 = " retry0="
+  S_P_SET4 = " nrotate="
+  S_P_SET5 = " rotate0="
+  S_P_SET6 = " type="
+  S_P_SET7 = " vklen="
+  S_P_SET8 = " spmtn="
+  S_P_SET9 = " bkt="
   S_MODE_QR = "qr_full"
   S_MODE_QEX = "qr_expired_local"
   S_MODE_QAB = "qr_abort"
@@ -346,6 +356,38 @@ $h22_hu = CmpGt $h22_ul 0
 If $h22_hu
   _ = SysWrite 1 23 CTX_SCRATCH $h22_ul
 End
+_ = Call 21(S_NL.off, S_NL.len)
+# RS #434: server settings captured from getServerInfo (zcactx.idx 1024..)
+_ = Call 21(S_P_SET0.off, S_P_SET0.len)
+$h24_a = RegionLoad i64x1 24 1024
+_ = Call 22($h24_a)
+_ = Call 21(S_P_SET1.off, S_P_SET1.len)
+$h24_b = RegionLoad i64x1 24 1025
+_ = Call 22($h24_b)
+_ = Call 21(S_P_SET2.off, S_P_SET2.len)
+$h24_c = RegionLoad i64x1 24 1031
+_ = Call 22($h24_c)
+_ = Call 21(S_P_SET3.off, S_P_SET3.len)
+$h24_d = RegionLoad i64x1 24 1040
+_ = Call 22($h24_d)
+_ = Call 21(S_P_SET4.off, S_P_SET4.len)
+$h24_e = RegionLoad i64x1 24 1032
+_ = Call 22($h24_e)
+_ = Call 21(S_P_SET5.off, S_P_SET5.len)
+$h24_f = RegionLoad i64x1 24 1056
+_ = Call 22($h24_f)
+_ = Call 21(S_P_SET6.off, S_P_SET6.len)
+$h24_g = RegionLoad i64x1 24 1
+_ = Call 22($h24_g)
+_ = Call 21(S_P_SET7.off, S_P_SET7.len)
+$h24_h = RegionLoad i64x1 24 1029
+_ = Call 22($h24_h)
+_ = Call 21(S_P_SET8.off, S_P_SET8.len)
+$h24_i = RegionLoad i64x1 24 1026
+_ = Call 22($h24_i)
+_ = Call 21(S_P_SET9.off, S_P_SET9.len)
+$h24_j = RegionLoad i64x1 24 1027
+_ = Call 22($h24_j)
 _ = Call 21(S_NL.off, S_NL.len)
 End 0
 

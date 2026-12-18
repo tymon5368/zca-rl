@@ -329,7 +329,7 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rul)", () => {
       expect(ctxLine).toContain("ws_count=2");
       expect(ctxLine).toContain("has_sk=1");
       expect(ctxLine).toContain("uid=9876543210");
-      expect(ctxLine).toContain("zpw_ver=645") // parsed from the mock login page;
+      expect(ctxLine).toContain("zpw_ver=645"); // parsed from the mock login page
 
       // Cookies propagated from checkSession to getLoginInfo
       const loginIdx = seenPaths.indexOf("/api/login/getLoginInfo");
