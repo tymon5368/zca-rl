@@ -90,8 +90,8 @@ import func zcaws::init 23
 import func zcaws::connect 24
 import func zcaws::get_fd 25
 import func zcaws::poll_step 26
-import func zcaws::request_old_messages 27
-import func zcaws::request_old_reactions 28
+import func zcaws::request_old_messages_since 27
+import func zcaws::request_old_reactions_since 28
 import func zcaws::disconnect 29
 import func zcaapi::init 30
 import func zcaapi::dispatch 31
@@ -170,8 +170,8 @@ proof 48 rule=func_sig target=zcaws::init lo=0 hi=0 witness=i64
 proof 49 rule=func_sig target=zcaws::connect lo=0 hi=0 witness=i64
 proof 50 rule=func_sig target=zcaws::get_fd lo=0 hi=0 witness=i64
 proof 51 rule=func_sig target=zcaws::poll_step lo=2 hi=i64,i64 witness=i64
-proof 52 rule=func_sig target=zcaws::request_old_messages lo=2 hi=i64,i64 witness=i64
-proof 53 rule=func_sig target=zcaws::request_old_reactions lo=2 hi=i64,i64 witness=i64
+proof 52 rule=func_sig target=zcaws::request_old_messages_since lo=3 hi=i64,i64,i64 witness=i64
+proof 53 rule=func_sig target=zcaws::request_old_reactions_since lo=3 hi=i64,i64,i64 witness=i64
 proof 54 rule=func_sig target=zcaws::disconnect lo=1 hi=i64 witness=i64
 proof 55 rule=func_sig target=zcaapi::init lo=0 hi=0 witness=i64
 proof 56 rule=func_sig target=zcaapi::dispatch lo=3 hi=i64,i64,i64 witness=i64
@@ -232,8 +232,8 @@ func_region_effect func=zcaws::init slots=0..=3,15,16,22..=36 pre=owned post=own
 func_region_effect func=zcaws::connect slots=0..=3,8,9,15,16,22..=36 pre=owned post=owned
 func_region_effect func=zcaws::get_fd slots=16 pre=owned post=owned
 func_region_effect func=zcaws::poll_step slots=0..=9,15,16,24..=26,33..=36 pre=owned post=owned
-func_region_effect func=zcaws::request_old_messages slots=15,16,24..=26,34..=36 pre=owned post=owned
-func_region_effect func=zcaws::request_old_reactions slots=15,16,24..=26,34..=36 pre=owned post=owned
+func_region_effect func=zcaws::request_old_messages_since slots=15,16,24..=26,34..=36 pre=owned post=owned
+func_region_effect func=zcaws::request_old_reactions_since slots=15,16,24..=26,34..=36 pre=owned post=owned
 func_region_effect func=zcaws::disconnect slots=15,16,24..=26,34..=36 pre=owned post=owned
 func_region_effect func=zcaapi::init slots=17..=19 pre=owned post=owned
 func_region_effect func=zcaapi::dispatch slots=0..=12,17..=19,24..=32 pre=owned post=owned
@@ -336,6 +336,8 @@ data seg 0 {
   S_83 = "--stdio"
   S_84 = "--json"
   S_85 = hex "7a63612d726c20302e312e300a"
+  S_86 = "lastMsgId"
+  S_87 = "last_msg_id"
   ERR_TBL = "\x10operation failed\x10invalid argument\x10buffer too small\x0ccrypto error\x0dinflate error\x0cinvalid json\x0dnetwork error\x09tls error\x0ahttp error\x0ezalo api error\x0dauth required\x0aqr expired\x0bqr declined\x0aqr aborted\x10websocket closed\x08io error"
 }
 
@@ -863,6 +865,7 @@ local %tt = 4
 local %rid_l = 5
 local %strip_off = 6
 local %strip_len = 7
+local %last_l = 8
 %op_len = RegionLoad i64x1 21 4
 %args_len = RegionLoad i64x1 21 6
 RegionStore i64x1 12 1 0
@@ -1015,6 +1018,7 @@ $f61_is_wo = CmpEq $f61_m_wo 1
 If $f61_is_wo
   %tt = 0
   %rid_l = 0
+  %last_l = 0
   $f61_ha_3 = CmpGt %args_len 0
   If $f61_ha_3
     _ = Call json::init()
@@ -1046,10 +1050,25 @@ If $f61_is_wo
           End
         End
       End
+      $f61_li_lm = Call 47(S_86.off, S_86.len, S_87.off, S_87.len)
+      $f61_lok_lm = CmpGt $f61_li_lm -1
+      If $f61_lok_lm
+        $f61_lk_lm = Call json::node_kind($f61_li_lm)
+        $f61_ls_lm = CmpEq $f61_lk_lm KIND_STRING
+        If $f61_ls_lm
+          $f61_ll_lm = Call json::unescape_str($f61_li_lm, JSON_OUT_VAL)
+          $f61_lg_lm = CmpGt $f61_ll_lm 0
+          If $f61_lg_lm
+            _ = Call 36(783, JSON_OUT_VAL, 8192, $f61_ll_lm)
+            %last_l = $f61_ll_lm
+          End
+        End
+      End
     End
   End
   $f61_rsp = Call 32(0, %rid_l)
-  %rc = Call zcaws::request_old_messages(%tt, $f61_rsp)
+  $f61_lsp = Call 32(8192, %last_l)
+  %rc = Call zcaws::request_old_messages_since(%tt, $f61_lsp, $f61_rsp)
   $f61_neg_6 = CmpLt %rc 0
   If $f61_neg_6
     _ = Call 45(%rc, 0)
@@ -1063,6 +1082,7 @@ $f61_is_wo_2 = CmpEq $f61_m_wo_2 1
 If $f61_is_wo_2
   %tt = 0
   %rid_l = 0
+  %last_l = 0
   $f61_ha_4 = CmpGt %args_len 0
   If $f61_ha_4
     _ = Call json::init()
@@ -1094,10 +1114,25 @@ If $f61_is_wo_2
           End
         End
       End
+      $f61_li_lr = Call 47(S_86.off, S_86.len, S_87.off, S_87.len)
+      $f61_lok_lr = CmpGt $f61_li_lr -1
+      If $f61_lok_lr
+        $f61_lk_lr = Call json::node_kind($f61_li_lr)
+        $f61_ls_lr = CmpEq $f61_lk_lr KIND_STRING
+        If $f61_ls_lr
+          $f61_ll_lr = Call json::unescape_str($f61_li_lr, JSON_OUT_VAL)
+          $f61_lg_lr = CmpGt $f61_ll_lr 0
+          If $f61_lg_lr
+            _ = Call 36(783, JSON_OUT_VAL, 8192, $f61_ll_lr)
+            %last_l = $f61_ll_lr
+          End
+        End
+      End
     End
   End
   $f61_rsp_2 = Call 32(0, %rid_l)
-  %rc = Call zcaws::request_old_reactions(%tt, $f61_rsp_2)
+  $f61_lsp_2 = Call 32(8192, %last_l)
+  %rc = Call zcaws::request_old_reactions_since(%tt, $f61_lsp_2, $f61_rsp_2)
   $f61_neg_7 = CmpLt %rc 0
   If $f61_neg_7
     _ = Call 45(%rc, 0)
