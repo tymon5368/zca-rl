@@ -68,7 +68,7 @@ All modules in `zca-rl` are 100% pure Rul v1.2 Compact `.rul` files using `Plain
 - **Exported Regions:**
   - `zcactx.buf` (`u8:plain`, `0..524288`): session fields, Cookie Jar string arena, `service_map` URLs, and caller I/O scratch (`zcactx.buf[393216..524288)` reserved 128 KiB scratch for caller arguments/outputs).
   - `zcactx.idx` (`i64:plain`, `0..2048`):
-    - `[0]=zpw_ver` (default `645`), `[1]=zpw_type` (default `30`), `[2]=logged_in` (`0`/`1`), `[3]=cookie_count`, `[4]=ws_count`, `[5]=ws_cursor`, `[6]=tls_insecure_loopback` (`0` prod, `1` loopback mock tests only).
+    - `[0]=zpw_ver` (default `695`; live-detected from chat.zalo.me at login), `[1]=zpw_type` (default `30`), `[2]=logged_in` (`0`/`1`), `[3]=cookie_count`, `[4]=ws_count`, `[5]=ws_cursor`, `[6]=tls_insecure_loopback` (`0` prod, `1` loopback mock tests only).
 - **Field IDs (`field_id`):**
   - `1`: `imei`
   - `2`: `user_agent`

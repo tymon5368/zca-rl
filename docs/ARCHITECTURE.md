@@ -1,7 +1,7 @@
 # zca-rl Architecture & Porting Specification
 
 ## 1. Reference Baselines
-- `zca-js` v2.2.0 (`RFS-ADRENO/zca-js`): canonical Zalo Web (`zpw_ver=645`, `zpw_type=30`) protocol semantics.
+- `zca-js` v2.4.0 (`RFS-ADRENO/zca-js`): canonical Zalo Web (default `zpw_ver=695`, `zpw_type=30`; live `apiVersion`/`apiType` detected from chat.zalo.me) protocol semantics.
 - `zca-rs` v0.1.0: strict typed error taxonomy, cookie merge, WSS binary frame parser, and retry/close-reason state machine.
 
 ## 2. Module Graph (100% Pure Rul v1.2, Compact `.rul`)
@@ -29,3 +29,10 @@
    - Groups, Stickers, Boards/Polls, Reminders & Catalogs (`get_all_groups`, `get_group_info`, `get_group_members_info`, `get_group_chat_history`, `get_list_board`, `get_poll_detail`, `get_stickers`, `get_stickers_detail`, group admin, reminders, catalogs).
 6. `bin/zca_worker.rul`:
    - Standalone NDJSON stdio worker + CLI (`--stdio` / `--json`) exposing both raw `zca.*` library ops and high-level session/listener supervision.
+
+## zca-js v2.4.0 parity (RS #434)
+
+- **apiVersion/apiType**: `login_cookie` fetches `https://chat.zalo.me/` + the `default-embed-render.*.js` bundle (SSRF-pinned to `zalo-chat-static.*`) and reads `apiVersion` / `apiType` (`embed` => 31 else 30); falls back to 695/30. An explicit `zpwVer`/`zpwType` from the worker wins.
+- **getServerInfo**: anonymous pre-session call (best-effort, `sp_mtn`/`bkt` default -1, optional `viewerKey`), then a post-`getLoginInfo` call (`floatMenuPos=null`, `sp_mtn`/`bkt` from the pre call). Settings kept in `zcactx.idx[1024..]`: `ping_interval` (WS heartbeat), `chunk_size_file` (upload chunking), `close_and_retry_codes`, `rotate_error_codes` (WS close handling).
+- **loginQR**: `cliGenQR=0`, `continue=https://chat.zalo.me/` on logininfo/generate/waiting-scan/waiting-confirm, no verify-client; `data.status==4` = 2-layer scan (new code/token/image, TTL reset, poll JSON `"second_scan":true`), `status==5` = error; HTTP 502/504 behave like `error_code 8`; `data.url` is SSRF-validated before checkSession; `jr/userinfo` must report `logged`.
+- **Quote**: `qmsgType` mapped per `getClientMessageType`, group quotes carry `qmsgAttach` per `prepareQMSGAttach`.
