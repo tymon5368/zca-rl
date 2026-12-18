@@ -108,6 +108,8 @@ interface RecordedReq {
   zpwVer: string | null;
   zpwType: string | null;
   params: Record<string, any> | null;
+  body?: string;
+  queryParamsRaw?: string | null;
   multipart?: {
     fieldName: string;
     fileName: string;
@@ -185,13 +187,16 @@ class StdioWorkerClient {
   }
 
   async rpc(id: number | string, op: string, args: Record<string, any> = {}): Promise<any> {
-    const payload = JSON.stringify({ id, op, args }) + "\n";
-    (this.proc.stdin as any).write(payload);
+    return this.rpcRaw(JSON.stringify({ id, op, args }), op);
+  }
+
+  async rpcRaw(jsonLine: string, label = "raw"): Promise<any> {
+    (this.proc.stdin as any).write(jsonLine + "\n");
     if (this.lines.length > 0) {
       return JSON.parse(this.lines.shift()!);
     }
     const line = await new Promise<string>((resolveLine, rejectLine) => {
-      const timer = setTimeout(() => rejectLine(new Error(`RPC timeout for op=${op}`)), 5000);
+      const timer = setTimeout(() => rejectLine(new Error(`RPC timeout for op=${label}`)), 5000);
       this.pending.push((l) => {
         clearTimeout(timer);
         resolveLine(l);
@@ -425,11 +430,13 @@ beforeAll(async () => {
 
       // Standard encrypted GET/POST Zalo API
       let encParam: string | null = null;
+      let bodyText = "";
+      const queryParamsRaw = url.searchParams.get("params");
       if (req.method === "GET") {
-        encParam = url.searchParams.get("params");
+        encParam = queryParamsRaw;
       } else {
-        const bodyText = await req.text();
-        encParam = new URLSearchParams(bodyText).get("params");
+        bodyText = await req.text();
+        encParam = new URLSearchParams(bodyText).get("params") ?? queryParamsRaw;
       }
       const params = encParam ? JSON.parse(aesCbcDecryptUtf8(activeSessionKey, encParam)) : null;
 
@@ -440,6 +447,8 @@ beforeAll(async () => {
         zpwVer: url.searchParams.get("zpw_ver"),
         zpwType: url.searchParams.get("zpw_type"),
         params,
+        body: bodyText,
+        queryParamsRaw,
       });
 
       if (url.pathname === "/keepalive") {
@@ -755,16 +764,22 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(lastReq().params?.qmsgAttach).toBe("[]");
   });
 
-  test("RS #434 create_group params match zca-js createGroup (name/members/avatar-less)", async () => {
+  test("RS #434 [B3] create_group sends POST with encrypted params on URL query string and empty body", async () => {
     const r = await client.rpc("cg1", "zca.create_group", { name: "Nhom Sales", members: ["30001", "30002"] });
     expect(r.ok).toBe(true);
     expect(lastReq().pathname).toBe("/api/group/create/v2");
     expect(lastReq().origMethod).toBe("POST");
+    expect(lastReq().queryParamsRaw).toBeTruthy();
+    expect(lastReq().body).toBe("");
     expect(lastReq().params?.gname).toBe("Nhom Sales");
+    expect(lastReq().params?.gdesc).toBeNull();
     expect(lastReq().params?.members).toEqual(["30001", "30002"]);
     expect(lastReq().params?.membersTypes).toEqual([-1, -1]);
     expect(lastReq().params?.nameChanged).toBe(1);
     expect(lastReq().params?.createLink).toBe(1);
+    expect(lastReq().params?.clientLang).toBeDefined();
+    expect(lastReq().params?.imei).toBeDefined();
+    expect(lastReq().params?.zsource).toBe(601);
     expect(lastReq().params?.clientId).toBeDefined();
   });
 
@@ -793,9 +808,9 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(lastReq().multipart?.fileName).toBe("sample.png");
     expect(lastReq().multipart?.md5).toBe(expectedPngMd5);
 
-    // Multi-chunk binary file upload (chunkSize = 100, 250-byte file -> 3 chunks with real AES key reload & zeroize!)
+    // Multi-chunk binary file upload (chunkSize = 65536, 140 KiB file -> 3 chunks with real AES key reload & zeroize!)
     const binPath = join(tempDir, "contract.pdf");
-    const binBytes = new Uint8Array(250);
+    const binBytes = new Uint8Array(143360); // 140 KiB = 65536 + 65536 + 12288
     for (let i = 0; i < binBytes.length; i++) binBytes[i] = (i * 37) & 0xff;
     writeFileSync(binPath, binBytes);
     const expectedBinMd5 = createHash("md5").update(binBytes).digest("hex");
@@ -805,7 +820,7 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
       threadId: "g_9001",
       threadType: 1,
       filePath: binPath,
-      chunkSize: 100,
+      chunkSize: 65536,
     });
     expect(upFile.ok).toBe(true);
     expect(upFile.data.fileType).toBe("others");
@@ -819,8 +834,27 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
     expect(recorded[beforeCount]!.params?.chunkId).toBe(1);
     expect(recorded[beforeCount + 1]!.params?.chunkId).toBe(2);
     expect(recorded[beforeCount + 2]!.params?.chunkId).toBe(3);
-    expect(recorded[beforeCount]!.multipart?.bytesLen).toBe(100);
-    expect(recorded[beforeCount + 2]!.multipart?.bytesLen).toBe(50);
+    expect(recorded[beforeCount]!.multipart?.bytesLen).toBe(65536);
+    expect(recorded[beforeCount + 1]!.multipart?.bytesLen).toBe(65536);
+    expect(recorded[beforeCount + 2]!.multipart?.bytesLen).toBe(12288);
+
+    // [B2] Out-of-range / non-number RPC chunkSize falls back to 2 MiB (no 250-req storm, no i64 overflow)
+    const edgePath = join(tempDir, "edge.bin");
+    const edgeBytes = new Uint8Array(250);
+    for (let i = 0; i < edgeBytes.length; i++) edgeBytes[i] = (i * 17) & 0xff;
+    writeFileSync(edgePath, edgeBytes);
+    const rawCases = ["0", "-1", "1", "true", `"100"`, "65535", "8388609", "1099511627776", "9223372036854775807"];
+    for (let idx = 0; idx < rawCases.length; idx++) {
+      const cVal = rawCases[idx]!;
+      const b0 = recorded.length;
+      const line = `{"id":"b2_${idx}","op":"zca.upload_attachment","args":{"threadId":"g_9001","threadType":1,"filePath":${JSON.stringify(edgePath)},"chunkSize":${cVal}}}`;
+      const res = await client.rpcRaw(line, `upload_b2_${cVal}`);
+      expect(res.ok).toBe(true);
+      expect(res.data.fileId).toBe("file_554433");
+      expect(res.data.totalChunks).toBe(1);
+      expect(recorded.length - b0).toBe(1);
+      expect(recorded[b0]!.multipart?.bytesLen).toBe(250);
+    }
   });
 
   test("Messaging ops: forward_message, undo, delete_message, set_reaction/add_reaction, send_seen, send_typing, stickers, parse_link", async () => {

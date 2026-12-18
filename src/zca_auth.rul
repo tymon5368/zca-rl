@@ -64,9 +64,9 @@ const ST_UID_LEN = 16
 const ST_SCAN_END = 40
 const ST_NCAND = 41
 const ST_EMBED = 42
-const ST_CAND_LEN0 = 44
-const ST_CAND_PREF0 = 52
-const CAND_MAX = 8
+const ST_CAND_LEN0 = 24
+const ST_CAND_PREF0 = 44
+const CAND_MAX = 16
 const CAND_STRIDE = 512
 
 # zcactx field IDs & idx offsets
@@ -254,6 +254,7 @@ proof auto rule=func_sig target=55 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=56 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=57 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=58 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=59 lo=4 hi=i64,i64,i64,i64 witness=i64
 
 # ---- Imported Function Region Effects ----
 func_region_effect func=json::init slots=0..=3 pre=owned post=owned
@@ -319,6 +320,7 @@ func_region_effect func=55 slots=0..=23 pre=owned post=owned
 func_region_effect func=56 slots=0..=23 pre=owned post=owned
 func_region_effect func=57 slots=0..=23 pre=owned post=owned
 func_region_effect func=58 slots=0..=23 pre=owned post=owned
+func_region_effect func=59 slots=0..=23 pre=owned post=owned
 
 # ---- Read-Only Constant Data Segment ----
 data seg 0 {
@@ -406,6 +408,8 @@ data seg 0 {
   S_HTTP_LB2 = "http://localhost"
   S_HTTPS_LB2 = "https://localhost"
   S_ZALO_DOM = ".zalo.me"
+  S_ZADN_DOM = ".zadn.vn"
+  S_ZDN_DOM = ".zdn.vn"
   S_ZALO_APEX = "zalo.me"
   S_ACCOUNT_PFX = "/account/"
   K_STATUS = "status"
@@ -2427,6 +2431,7 @@ local %ok = 10
 local %pass = 11
 local %uspan = 12
 local %qi = 13
+local %has_pref = 14
 $f41_ex = RegionLoad i64x1 18 IDX_EXPLICIT
 $f41_eb = BitAnd $f41_ex 3
 $f41_ea = CmpEq $f41_eb 3
@@ -2443,11 +2448,14 @@ If $f41_bad
 End
 %embed = Call 53(%rlen)
 %nc = 0
+%has_pref = 0
 %p = 0
 Block
   Loop
     $f41_mx = CmpLt %nc CAND_MAX
-    $f41_mn = MaskNot $f41_mx
+    $f41_np = CmpEq %has_pref 0
+    $f41_go = MaskOr $f41_mx $f41_np
+    $f41_mn = MaskNot $f41_go
     BrIf $f41_mn 1
     %p = Call 39(%p, %rlen, S_SCRIPT_TAG.off, S_SCRIPT_TAG.len)
     $f41_nf = CmpLt %p 0
@@ -2472,10 +2480,30 @@ Block
           %ue = Call 48(%us, %te, %qi)
           $f41_ef = CmpGt %ue -1
           If $f41_ef
-            %ok = Call 54(%us, %ue, %nc)
-            $f41_ok1 = CmpEq %ok 1
-            If $f41_ok1
-              %nc = Add %nc 1
+            $f41_room = CmpLt %nc CAND_MAX
+            If $f41_room
+              %ok = Call 54(%us, %ue, %nc)
+              $f41_ok1 = CmpEq %ok 1
+              If $f41_ok1
+                $f41_cp = Add ST_CAND_PREF0 %nc
+                $f41_cv = RegionLoad i64x1 23 $f41_cp
+                $f41_ip = CmpEq $f41_cv 1
+                If $f41_ip
+                  %has_pref = 1
+                End
+                %nc = Add %nc 1
+              End
+            Else
+              $f41_em = Call 39(%us, %ue, S_EMBED_RENDER.off, S_EMBED_RENDER.len)
+              $f41_he = CmpGt $f41_em -1
+              If $f41_he
+                $f41_ls = Sub CAND_MAX 1
+                %ok = Call 54(%us, %ue, $f41_ls)
+                $f41_ok2 = CmpEq %ok 1
+                If $f41_ok2
+                  %has_pref = 1
+                End
+              End
             End
           End
         End
@@ -2672,10 +2700,20 @@ If $f42_m1
   If $f42_hs
     %d = %v
     %n = Call 26(%d, K_PING_INT.off, K_PING_INT.len)
-    $f42_pv = Call 55(%n)
-    $f42_pp = CmpGt $f42_pv 0
-    If $f42_pp
-      RegionStore i64x1 18 IDX_PING_MS $f42_pv
+    $f42_ph = CmpGt %n -1
+    If $f42_ph
+      $f42_pk = Call json::node_kind(%n)
+      $f42_pn = CmpEq $f42_pk JKIND_NUMBER
+      If $f42_pn
+        $f42_pv = Call json::read_i64(%n)
+        $f42_ps = Call json::last_status()
+        $f42_po = CmpEq $f42_ps 0
+        $f42_pp = CmpGt $f42_pv 0
+        $f42_pa = MaskAnd $f42_po $f42_pp
+        If $f42_pa
+          RegionStore i64x1 18 IDX_PING_MS $f42_pv
+        End
+      End
     End
     %n = Call 26(%d, K_CLOSE_RETRY.off, K_CLOSE_RETRY.len)
     _ = Call 43(%n, IDX_RETRY0, IDX_NRETRY)
@@ -2686,10 +2724,22 @@ If $f42_m1
   $f42_hf = CmpGt %v -1
   If $f42_hf
     %n = Call 26(%v, K_CHUNK_SZ.off, K_CHUNK_SZ.len)
-    $f42_cv = Call 55(%n)
-    $f42_cp = CmpGt $f42_cv 0
-    If $f42_cp
-      RegionStore i64x1 18 IDX_CHUNK $f42_cv
+    $f42_ch = CmpGt %n -1
+    If $f42_ch
+      $f42_ck = Call json::node_kind(%n)
+      $f42_cn = CmpEq $f42_ck JKIND_NUMBER
+      If $f42_cn
+        $f42_cv = Call json::read_i64(%n)
+        $f42_cs = Call json::last_status()
+        $f42_co = CmpEq $f42_cs 0
+        $f42_cl = CmpGt $f42_cv 65535
+        $f42_cu = CmpLt $f42_cv 8388609
+        $f42_cr = MaskAnd $f42_cl $f42_cu
+        $f42_ca = MaskAnd $f42_co $f42_cr
+        If $f42_ca
+          RegionStore i64x1 18 IDX_CHUNK $f42_cv
+        End
+      End
     End
   End
 End
@@ -2727,12 +2777,19 @@ Block
     %e = Call json::arr_get(%arr, %i)
     $f43_en = CmpLt %e 0
     BrIf $f43_en 1
-    %v = Call 55(%e)
-    $f43_vp = CmpGt %v -1
-    If $f43_vp
-      $f43_di = Add %dst %cnt
-      RegionStore i64x1 18 $f43_di %v
-      %cnt = Add %cnt 1
+    $f43_ek = Call json::node_kind(%e)
+    $f43_enm = CmpEq $f43_ek JKIND_NUMBER
+    If $f43_enm
+      %v = Call json::read_i64(%e)
+      $f43_es = Call json::last_status()
+      $f43_eo = CmpEq $f43_es 0
+      $f43_vp = CmpGt %v -1
+      $f43_va = MaskAnd $f43_eo $f43_vp
+      If $f43_va
+        $f43_di = Add %dst %cnt
+        RegionStore i64x1 18 $f43_di %v
+        %cnt = Add %cnt 1
+      End
     End
     %i = Add %i 1
     Br 0
@@ -3260,7 +3317,9 @@ Block
       Return -1
     End
     %ver = Call 40(%p, %rlen)
-    $f52_vp = CmpGt %ver 0
+    $f52_vlo = CmpGt %ver 99
+    $f52_vhi = CmpLt %ver 100000
+    $f52_vp = MaskAnd $f52_vlo $f52_vhi
     BrIf $f52_vp 1
     %s = %p
     Br 0
@@ -3270,6 +3329,7 @@ End
 %s = 0
 Block
   Loop
+    %typ = 0
     %p = Call 50(%s, %rlen, S_API_TYPE.off, S_API_TYPE.len)
     $f52_nf2 = CmpLt %p 0
     If $f52_nf2
@@ -3315,7 +3375,9 @@ Block
         End
       End
     End
-    $f52_tp = CmpGt %typ 0
+    $f52_tlo = CmpGt %typ 0
+    $f52_thi = CmpLt %typ 1000
+    $f52_tp = MaskAnd $f52_tlo $f52_thi
     BrIf $f52_tp 1
     Br 0
   End
@@ -3394,7 +3456,7 @@ End 0
 
 # ============================================================================
 # func 54: add_cand(us, ue, k) -> 1 when zcah.resp[us..ue) is an acceptable bundle URL (stored as candidate k), else 0
-#   https://zalo-chat-static.<...>.js ; stored at zcaa.buf[OFF_TMP_SCR + k*CAND_STRIDE], len/pref in zcaa.state
+#   https://zalo-chat-static.*.(zadn.vn|zdn.vn|zalo.me)/...js ; rejects ctl/space/DEL/\, userinfo @, port :, ?/# in authority
 # ============================================================================
 Func 54
 local %us = 0
@@ -3406,6 +3468,10 @@ local %i = 5
 local %slot = 6
 local %pref = 7
 local %hs = 8
+local %he = 9
+local %hl = 10
+local %c = 11
+local %dok = 12
 %len = Sub %ue %us
 $f54_a = CmpLt %len 24
 $f54_b = CmpGt %len 500
@@ -3413,29 +3479,108 @@ $f54_ab = MaskOr $f54_a $f54_b
 If $f54_ab
   Return 0
 End
-%hs = Add %us S_HTTPS_PFX.len
-%m = Call 39(%us, %hs, S_HTTPS_PFX.off, S_HTTPS_PFX.len)
-$f54_m1 = CmpEq %m %us
-$f54_n1 = MaskNot $f54_m1
+%i = 0
+Block
+  Loop
+    $f54_vl = CmpLt %i %len
+    $f54_vd = MaskNot $f54_vl
+    BrIf $f54_vd 1
+    $f54_vp = Add %us %i
+    $f54_vb = RegionLoad u8x1 20 $f54_vp
+    %c = Cast $f54_vb
+    $f54_x1 = CmpLt %c 33
+    $f54_x2 = CmpEq %c 127
+    $f54_x3 = CmpEq %c 92
+    $f54_xa = MaskOr $f54_x1 $f54_x2
+    $f54_xb = MaskOr $f54_xa $f54_x3
+    If $f54_xb
+      Return 0
+    End
+    %i = Add %i 1
+    Br 0
+  End
+End
+%m = Call 59(%us, %ue, S_HTTPS_PFX.off, S_HTTPS_PFX.len)
+$f54_n1 = CmpEq %m 0
 If $f54_n1
   Return 0
 End
-$f54_he = Add %hs S_ZSTATIC.len
-%m = Call 39(%hs, $f54_he, S_ZSTATIC.off, S_ZSTATIC.len)
-$f54_m2 = CmpEq %m %hs
-$f54_n2 = MaskNot $f54_m2
+%hs = Add %us S_HTTPS_PFX.len
+%he = %hs
+Block
+  Loop
+    $f54_al = CmpLt %he %ue
+    $f54_ad = MaskNot $f54_al
+    BrIf $f54_ad 1
+    $f54_ab2 = RegionLoad u8x1 20 %he
+    %c = Cast $f54_ab2
+    $f54_is_sl = CmpEq %c 47
+    BrIf $f54_is_sl 1
+    $f54_t1 = CmpEq %c 64
+    $f54_t2 = CmpEq %c 58
+    $f54_t3 = CmpEq %c 63
+    $f54_t4 = CmpEq %c 35
+    $f54_ta = MaskOr $f54_t1 $f54_t2
+    $f54_tb = MaskOr $f54_t3 $f54_t4
+    $f54_tc = MaskOr $f54_ta $f54_tb
+    If $f54_tc
+      Return 0
+    End
+    %he = Add %he 1
+    Br 0
+  End
+End
+$f54_nosl = CmpLt %he %ue
+$f54_nsl = MaskNot $f54_nosl
+If $f54_nsl
+  Return 0
+End
+%hl = Sub %he %hs
+$f54_hmin = CmpLt %hl S_ZSTATIC.len
+If $f54_hmin
+  Return 0
+End
+%m = Call 59(%hs, %he, S_ZSTATIC.off, S_ZSTATIC.len)
+$f54_n2 = CmpEq %m 0
 If $f54_n2
   Return 0
 End
+%dok = 0
+$f54_d1 = Sub %he S_ZADN_DOM.len
+%m = Call 59($f54_d1, %he, S_ZADN_DOM.off, S_ZADN_DOM.len)
+$f54_m1 = CmpEq %m 1
+If $f54_m1
+  %dok = 1
+End
+$f54_d2 = Sub %he S_ZDN_DOM.len
+%m = Call 59($f54_d2, %he, S_ZDN_DOM.off, S_ZDN_DOM.len)
+$f54_m2 = CmpEq %m 1
+If $f54_m2
+  %dok = 1
+End
+$f54_d3 = Sub %he S_ZALO_DOM.len
+%m = Call 59($f54_d3, %he, S_ZALO_DOM.off, S_ZALO_DOM.len)
+$f54_m3 = CmpEq %m 1
+If $f54_m3
+  %dok = 1
+End
+$f54_nd = CmpEq %dok 0
+If $f54_nd
+  Return 0
+End
 $f54_js = Sub %ue 3
-%m = Call 39($f54_js, %ue, S_JS_EXT.off, S_JS_EXT.len)
-$f54_m3 = CmpEq %m $f54_js
-$f54_n3 = MaskNot $f54_m3
+$f54_jsok = CmpLt %he $f54_js
+$f54_jsbad = MaskNot $f54_jsok
+If $f54_jsbad
+  Return 0
+End
+%m = Call 59($f54_js, %ue, S_JS_EXT.off, S_JS_EXT.len)
+$f54_n3 = CmpEq %m 0
 If $f54_n3
   Return 0
 End
 %pref = 0
-%m = Call 39(%us, %ue, S_EMBED_RENDER.off, S_EMBED_RENDER.len)
+%m = Call 39(%he, %ue, S_EMBED_RENDER.off, S_EMBED_RENDER.len)
 $f54_hp = CmpGt %m -1
 If $f54_hp
   %pref = 1
@@ -3539,12 +3684,14 @@ End 1
 
 # ============================================================================
 # func 57: loopback_ok(len) -> 1 when json.out[0..len) starts with http(s)://127.0.0.1 or http(s)://localhost
-# followed by end, '/', ':', '?' or '#'
+# followed by end, '/', '?', '#', or ':'<1..5 digits> (blocking '@' or non-digits in authority)
 # ============================================================================
 Func 57
 local %len = 0
 local %pl = 1
 local %c = 2
+local %i = 3
+local %nd = 4
 %pl = 0
 $f57_m1 = Call 56(0, %len, S_HTTP_LB1.off, S_HTTP_LB1.len)
 $f57_a1 = CmpEq $f57_m1 1
@@ -3586,14 +3733,47 @@ End
 $f57_b = RegionLoad u8x1 3 %pl
 %c = Cast $f57_b
 $f57_s1 = CmpEq %c 47
-$f57_s2 = CmpEq %c 58
 $f57_s3 = CmpEq %c 63
 $f57_s4 = CmpEq %c 35
-$f57_sa = MaskOr $f57_s1 $f57_s2
 $f57_sb = MaskOr $f57_s3 $f57_s4
-$f57_sx = MaskOr $f57_sa $f57_sb
+$f57_sx = MaskOr $f57_s1 $f57_sb
 If $f57_sx
   Return 1
+End
+$f57_col = CmpEq %c 58
+If $f57_col
+  %i = Add %pl 1
+  %nd = 0
+  Block
+    Loop
+      $f57_il = CmpLt %i %len
+      $f57_id = MaskNot $f57_il
+      BrIf $f57_id 1
+      $f57_pb = RegionLoad u8x1 3 %i
+      %c = Cast $f57_pb
+      $f57_e1 = CmpEq %c 47
+      $f57_e2 = CmpEq %c 63
+      $f57_e3 = CmpEq %c 35
+      $f57_ea = MaskOr $f57_e1 $f57_e2
+      $f57_eb = MaskOr $f57_ea $f57_e3
+      BrIf $f57_eb 1
+      $f57_dlo = CmpLt %c 48
+      $f57_dhi = CmpGt %c 57
+      $f57_nb = MaskOr $f57_dlo $f57_dhi
+      If $f57_nb
+        Return 0
+      End
+      %nd = Add %nd 1
+      %i = Add %i 1
+      Br 0
+    End
+  End
+  $f57_p1 = CmpGt %nd 0
+  $f57_p2 = CmpLt %nd 6
+  $f57_pok = MaskAnd $f57_p1 $f57_p2
+  If $f57_pok
+    Return 1
+  End
 End
 End 0
 
@@ -3642,6 +3822,54 @@ Block
 End
 RegionStore i64x1 18 IDX_VK_LEN %n
 End %n
+
+# ============================================================================
+# func 59: resp_match_ci(pos, end, seg_off, seg_len) -> 1 when zcah.resp[pos..pos+seg_len) equals lower-case const, case-insensitive
+# ============================================================================
+Func 59
+local %pos = 0
+local %end = 1
+local %soff = 2
+local %slen = 3
+local %j = 4
+local %c = 5
+$f59_pn = CmpLt %pos 0
+If $f59_pn
+  Return 0
+End
+$f59_e = Add %pos %slen
+$f59_o = CmpGt $f59_e %end
+If $f59_o
+  Return 0
+End
+%j = 0
+Block
+  Loop
+    $f59_jl = CmpLt %j %slen
+    $f59_jd = MaskNot $f59_jl
+    BrIf $f59_jd 1
+    $f59_p = Add %pos %j
+    $f59_b = RegionLoad u8x1 20 $f59_p
+    %c = Cast $f59_b
+    $f59_u1 = CmpGt %c 64
+    $f59_u2 = CmpLt %c 91
+    $f59_up = MaskAnd $f59_u1 $f59_u2
+    If $f59_up
+      %c = Add %c 32
+    End
+    $f59_sp = Add %soff %j
+    $f59_sb = ConstDataLoad u8x1 0 $f59_sp
+    $f59_si = Cast $f59_sb
+    $f59_eq = CmpEq %c $f59_si
+    $f59_ne = MaskNot $f59_eq
+    If $f59_ne
+      Return 0
+    End
+    %j = Add %j 1
+    Br 0
+  End
+End
+End 1
 
 
 output $fn_init

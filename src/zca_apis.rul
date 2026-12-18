@@ -2483,15 +2483,35 @@ Else
   End
 End
 $f103_cszi = Call 50(S_143.off, S_143.len)
-# RS #434: default chunk = server sharefile.chunk_size_file (getServerInfo) when known, else 2 MiB
+# RS #434: default chunk = server sharefile.chunk_size_file (getServerInfo) in [64 KiB..8 MiB], else 2 MiB
 $f103_srv = RegionLoad i64x1 9 1025
-$f103_srv_ok = CmpGt $f103_srv 0
+$f103_srv_lo = CmpGt $f103_srv 65535
+$f103_srv_hi = CmpLt $f103_srv 8388609
+$f103_srv_ok = MaskAnd $f103_srv_lo $f103_srv_hi
 %chunk_sz = 2097152
 If $f103_srv_ok
   %chunk_sz = $f103_srv
 End
-%chunk_sz = Call 53($f103_cszi, %chunk_sz)
-$f103_csz_bad = CmpLt %chunk_sz 1
+$f103_ch_has = CmpGt $f103_cszi -1
+If $f103_ch_has
+  $f103_ch_k = Call json::node_kind($f103_cszi)
+  $f103_ch_isn = CmpEq $f103_ch_k KIND_NUMBER
+  If $f103_ch_isn
+    $f103_ch_v = Call json::read_i64($f103_cszi)
+    $f103_ch_st = Call json::last_status()
+    $f103_ch_ok = CmpEq $f103_ch_st 0
+    $f103_ch_lo = CmpGt $f103_ch_v 65535
+    $f103_ch_hi = CmpLt $f103_ch_v 8388609
+    $f103_ch_rng = MaskAnd $f103_ch_lo $f103_ch_hi
+    $f103_ch_all = MaskAnd $f103_ch_ok $f103_ch_rng
+    If $f103_ch_all
+      %chunk_sz = $f103_ch_v
+    End
+  End
+End
+$f103_csz_lo = CmpLt %chunk_sz 65536
+$f103_csz_hi = CmpGt %chunk_sz 8388608
+$f103_csz_bad = MaskOr $f103_csz_lo $f103_csz_hi
 If $f103_csz_bad
   %chunk_sz = 2097152
 End
@@ -3675,7 +3695,7 @@ _ = Call 87(S_295.off, S_295.len, 1)
 _ = Call 48(S_296.off, S_296.len)
 _ = Call 47()
 _ = Call 87(S_95.off, S_95.len, 601)
-$f134_rc_1 = Call 29(131074, S_297.off, S_297.len, 0)
+$f134_rc_1 = Call 29(131074, S_297.off, S_297.len, 32)
 End $f134_rc_1
 
 # func 135: op_add_user_to_group

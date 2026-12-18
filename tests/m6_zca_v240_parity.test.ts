@@ -194,6 +194,7 @@ const pollsOf = (stdout: string) =>
 
 type Opts = {
   rootStatus?: number;
+  rootHtml?: string;
   bundleJs?: string;
   bundleName?: string; // value of window.__ZaBUNDLENAME__
   scan?: (n: number, body: string) => Response | null; // override waiting-scan reply
@@ -201,6 +202,7 @@ type Opts = {
   confirmUrl?: string | null; // data.url in the waiting-confirm success reply
   userinfo?: Response | null; // null => 404
   serverInfoData?: any;
+  serverInfoRaw?: string;
   loginPage?: string;
 };
 
@@ -233,6 +235,7 @@ function v240Server(o: Opts = {}) {
       if (url.pathname === "/") {
         log.root++;
         if (o.rootStatus && o.rootStatus !== 200) return new Response("err", { status: o.rootStatus });
+        if (o.rootHtml !== undefined) return new Response(o.rootHtml, { headers: { "content-type": "text/html" } });
         const bn = o.bundleName ?? "embed";
         return new Response(
           `<html><head><script>window.__ZaBUNDLENAME__ = "${bn}";</script>` +
@@ -242,11 +245,11 @@ function v240Server(o: Opts = {}) {
           { headers: { "content-type": "text/html" } },
         );
       }
-      if (url.pathname === "/v1/lazy/default-embed-render.bbbb22.js") {
+      if (url.pathname === "/v1/lazy/default-embed-render.bbbb22.js" || url.pathname === "/v1/lazy/ok.js") {
         log.bundle++;
         return new Response(o.bundleJs ?? `var a={apiVersion:700,apiType:"embed"===__ZaBUNDLENAME__?31:30,x:1};`, { headers: { "content-type": "application/javascript" } });
       }
-      if (url.pathname === "/v1/lazy/vendor.aaaa11.js") return new Response(`var b={};`);
+      if (url.pathname.startsWith("/v1/lazy/")) return new Response(`var b={};`);
       if (url.pathname === "/account") return new Response(o.loginPage ?? `<html><script src="https://stc-zlogin.zdn.vn/main-2.4.9.js"></script></html>`, { headers: { "content-type": "text/html" } });
       if (url.pathname === "/account/logininfo") {
         log.logininfoBody = await req.text();
@@ -306,6 +309,9 @@ function v240Server(o: Opts = {}) {
           log.preSignOk.push(ok);
         }
         if (!ok) return Response.json({ error_code: 18022, error_message: "Invalid Signature", data: null });
+        if (o.serverInfoRaw !== undefined) {
+          return new Response(o.serverInfoRaw, { headers: { "content-type": "application/json" } });
+        }
         return Response.json({
           error_code: 0,
           data: o.serverInfoData ?? {
@@ -539,4 +545,155 @@ describe("RS #434 zca-js v2.4.0 parity: apiVersion detect + pre/post getServerIn
       server.stop(true);
     }
   }, 60000);
+
+  test("H. [B1] <script src> SSRF guard blocks foreign domains, userinfo @, ports, ?/# in authority, backslash & control chars; allows .zadn.vn/.zdn.vn/.zalo.me", async () => {
+    const evilScripts = [
+      "https://zalo-chat-static.evil.com/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn.evil.com/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.evilzadn.vn/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn@evil.com/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn:8443/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn?x=/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn#x=/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn\\@evil.com/v1/lazy/default-embed-render.bbbb22.js",
+      "https://zalo-chat-static.zadn.vn/v1/lazy/bad\tctrl.js",
+      "https://zalo-chat-static.zadn.vn/v1/lazy/bad\ncrlf.js",
+      "https://zalo-chat-static.zadn.vn/v1/lazy/bad space.js",
+      "https://zalo-chat-static.zadn.vn/v1/lazy/bad\x7fdel.js",
+      "https://zalo-chat-static.zadn.vn.js",
+    ];
+    const html = `<html><head>${evilScripts.map((u) => `<script src="${u}"></script>`).join("")}</head></html>`;
+    {
+      const { server, log } = v240Server({ rootHtml: html });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(res.status).toBe(0);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(log.bundle).toBe(0);
+        expect(log.paths.filter((p) => p.includes("/v1/lazy/"))).toEqual([]);
+        expect(lineOf(res.stdout, "CTX ")).toContain("zpw_ver=695");
+        expect(lineOf(res.stdout, "SET ")).toContain("type=30");
+      } finally {
+        server.stop(true);
+      }
+    }
+    // Allowed hosts: .zdn.vn, .zalo.me, case-insensitive .zadn.vn
+    for (const goodUrl of [
+      "https://zalo-chat-static.zdn.vn/v1/lazy/ok.js",
+      "https://zalo-chat-static.zalo.me/v1/lazy/ok.js",
+      "HTTPS://ZALO-CHAT-STATIC.ZADN.VN/v1/lazy/ok.js",
+    ]) {
+      const { server, log } = v240Server({ rootHtml: `<html><script src="${goodUrl}"></script></html>` });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(log.bundle).toBe(1);
+        expect(lineOf(res.stdout, "CTX ")).toContain("zpw_ver=700");
+      } finally {
+        server.stop(true);
+      }
+    }
+  }, 120000);
+
+  test("I. [B2] getServerInfo rejects boolean true->1 and out-of-range chunk_size_file (0, -1, 1, 65535, 8388609, 1 TiB, i64::MAX); accepts [65536..8388608]", async () => {
+    const badRaws = [
+      `{"error_code":0,"data":{"setttings":{"features":{"socket":{"ping_interval":true},"sharefile":{"chunk_size_file":true}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":0}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":-1}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":1}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":65535}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":8388609}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":1099511627776}}}}}`,
+      `{"error_code":0,"data":{"setttings":{"features":{"sharefile":{"chunk_size_file":9223372036854775807}}}}}`,
+    ];
+    for (const raw of badRaws) {
+      const { server } = v240Server({ serverInfoRaw: raw });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        const set = lineOf(res.stdout, "SET ");
+        expect(set).toContain("chunk=0");
+        expect(set).toContain("ping=0");
+      } finally {
+        server.stop(true);
+      }
+    }
+    for (const okChunk of [65536, 8388608]) {
+      const { server } = v240Server({
+        serverInfoData: { setttings: { features: { sharefile: { chunk_size_file: okChunk } } } },
+      });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(lineOf(res.stdout, "SET ")).toContain(`chunk=${okChunk}`);
+      } finally {
+        server.stop(true);
+      }
+    }
+  }, 120000);
+
+  test("J. [N1/N2/N6] CAND_MAX=16 + preferred embed slot beyond 16; apiVersion/apiType range [100..99999]/[1..999]; loopback_ok blocks '@' in authority", async () => {
+    // N1: 18 non-preferred scripts before default-embed-render
+    const many = Array.from({ length: 18 }, (_, i) => `<script src="https://zalo-chat-static.zadn.vn/v1/lazy/chunk-${i}.js"></script>`).join("");
+    const htmlN1 = `<html><head><script>window.__ZaBUNDLENAME__="embed";</script>${many}<script src="https://zalo-chat-static.zadn.vn/v1/lazy/default-embed-render.bbbb22.js"></script></head></html>`;
+    {
+      const { server, log } = v240Server({ rootHtml: htmlN1 });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(log.bundle).toBe(1);
+        expect(lineOf(res.stdout, "CTX ")).toContain("zpw_ver=700");
+        expect(lineOf(res.stdout, "SET ")).toContain("type=31");
+      } finally {
+        server.stop(true);
+      }
+    }
+    // N2: out-of-range apiVersion / apiType fall back to 695/30; edges [100,1] and [99999,999] accepted
+    for (const badJs of [
+      `var a={apiVersion:99,apiType:30};`,
+      `var a={apiVersion:100000,apiType:30};`,
+      `var a={apiVersion:700,apiType:1000};`,
+    ]) {
+      const { server } = v240Server({ bundleJs: badJs });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(lineOf(res.stdout, "CTX ")).toContain("zpw_ver=695");
+        expect(lineOf(res.stdout, "SET ")).toContain("type=30");
+      } finally {
+        server.stop(true);
+      }
+    }
+    for (const [ver, typ] of [
+      [100, 1],
+      [99999, 999],
+    ] as const) {
+      const { server } = v240Server({ bundleJs: `var a={apiVersion:${ver},apiType:${typ}};` });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(lineOf(res.stdout, "CTX ")).toContain(`zpw_ver=${ver}`);
+        expect(lineOf(res.stdout, "SET ")).toContain(`type=${typ}`);
+      } finally {
+        server.stop(true);
+      }
+    }
+    // N6: loopback_ok blocks '@' in authority even after ':'
+    for (const badLb of [
+      "http://127.0.0.1:80@evil.com/account/checksession?from=evil",
+      "http://127.0.0.1:pass@evil.com/account/checksession?from=evil",
+      "http://localhost:80@evil.com/account/checksession?from=evil",
+    ]) {
+      const { server, log } = v240Server({ confirmUrl: badLb });
+      try {
+        const res = await runHarness(["qr_full", `http://127.0.0.1:${server.port}`]);
+        expect(pollsOf(res.stdout).at(-1)!.rc).toBe(4);
+        expect(log.checksessionUrls.length).toBe(1);
+        expect(log.checksessionUrls[0]).not.toContain("from=evil");
+        expect(log.checksessionUrls[0]).toContain("continue=https%3A%2F%2Fchat.zalo.me%2Findex.html");
+      } finally {
+        server.stop(true);
+      }
+    }
+  }, 120000);
 });
