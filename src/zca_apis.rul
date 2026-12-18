@@ -28,6 +28,7 @@ const JOUT_TAG_VAL = 4294967808
 const JOUT_TAG_VAL2 = 4294983680
 const CTX_TAG_VAL = 8590327808
 const JSON_OUT_VAL2 = 16384
+const JSON_OUT_CUR = 1024
 const API_IN_MAX = 16777216
 const API_OUT_MAX = 16777216
 const HTTP_REQ_MAX = 33554432
@@ -199,6 +200,8 @@ proof auto rule=func_sig target=89 lo=4 hi=i64,i64,i64,i64 witness=i64
 proof auto rule=func_sig target=90 lo=2 hi=i64,i64 witness=i64
 proof auto rule=func_sig target=91 lo=1 hi=i64 witness=i64
 proof auto rule=func_sig target=92 lo=1 hi=i64 witness=i64
+proof auto rule=func_sig target=93 lo=0 hi=0 witness=i64
+proof auto rule=func_sig target=94 lo=1 hi=i64 witness=i64
 proof 194 rule=func_region_effect func=19 slot=none pre=owned post=owned
 func_region_effect func=json::init slots=0..=3 pre=owned post=owned
 func_region_effect func=json::parse slots=0..=2 pre=owned post=owned
@@ -292,6 +295,8 @@ func_region_effect func=89 slots=0,3..=5,8,10,11,13..=15 pre=owned post=owned
 func_region_effect func=90 slots=0..=24 pre=owned post=owned
 func_region_effect func=91 slots=none pre=owned post=owned
 func_region_effect func=92 slots=none pre=owned post=owned
+func_region_effect func=93 slots=0..=24 pre=owned post=owned
+func_region_effect func=94 slots=0,3..=24 pre=owned post=owned
 
 data seg 0 {
   K_TRUE = "true"
@@ -600,9 +605,23 @@ data seg 0 {
   S_524 = "update_product_catalog"
   S_527 = "custom"
   REACT_TBL = "\x02:>\x00\x00\x03--b\x01\x00\x04:-((\x02\x00\x08/-strong\x03\x00\x06/-weak\x04\x00\x07/-heart\x05\x00\x03:')\x07\x00\x03:-*\x08\x00\x03:((\x10\x00\x03:-h\x14\x00\x03x-)\x15\x00\x038-)\x16\x00\x03;-d\x17\x00\x03b-)\x1a\x00\x03;xx\x1d\x00\x04:--|\x1e\x00\x02:o \x00\x03p-(#\x00\x05:-bye$\x00\x03|-)&\x00\x05:wipe'\x00\x05:-dig*\x00\x03&-(,\x00\x03;-)-\x00\x09:handclap.\x00\x03>-|/\x00\x03:-f0\x00\x03:-l1\x00\x03:-r2\x00\x03;-/3\x00\x03;-x4\x00\x03:-o5\x00\x03;-s6\x00\x03;-a<\x00\x03:-<=\x00\x03:))>\x00\x03$-)?\x00\x07/-breakA\x00\x06/-shitB\x00\x04/-liC\x00\x04/-okD\x00\x03/-vE\x00\x08/-thanksF\x00\x07/-punchG\x00\x07/-shareH\x00\x04_()_I\x00\x06/-beerc\x00\x06/-rosex\x00\x06/-fadey\x00\x04/-bd~\x00\x06/-bome\x7f\x00\x04/-no\x83\x00\x05/-bad\x84\x00\x07/-loveu\x85\x00\x05heart\x05\x07/-heart\x04like\x03\x08/-strong\x04haha\x00\x02:>\x03wow \x02:o\x03cry\x02\x04:-((\x05angry\x14\x03:-h\x07dislike\x04\x06/-weak\x03sad\x02\x04:-((\x06thanks\x46\x08/-thanks\x04pray\x46\x08/-thanks\x04\xf0\x9f\x91\x8d\x03\x08/-strong\x06\xe2\x9d\xa4\xef\xb8\x8f\x05\x07/-heart\x03\xe2\x9d\xa4\x05\x07/-heart\x04\xf0\x9f\x98\x82\x00\x02:>\x04\xf0\x9f\x98\x86\x00\x02:>\x04\xf0\x9f\x98\xae\x20\x02:o\x04\xf0\x9f\x98\xa2\x02\x04:-((\x04\xf0\x9f\x98\xad\x02\x04:-((\x04\xf0\x9f\x98\xa1\x14\x03:-h\x04\xf0\x9f\x99\x8f\x46\x08/-thanks\x04none\xff\xff\x00"
-  SVC_TBL = "\x04chat\x01\x05group\x02\x0bgroup_board\x03\x0agroup_poll\x04\x06friend\x05\x0cfriend_board\x06\x04file\x07\x07sticker\x08\x07profile\x09\x07catalog\x0a\x08reminder\x0b\x0aauto_reply\x0c\x0dquick_message\x0d\x05label\x0e\x05zimsg\x0f\x09login_wpa\x10\x08reaction\x11\x05alias\x12\x00"
+  SVC_TBL = "\x04chat\x01\x05group\x02\x0bgroup_board\x03\x0agroup_poll\x04\x06friend\x05\x0cfriend_board\x06\x04file\x07\x07sticker\x08\x07profile\x09\x07catalog\x0a\x08reminder\x0b\x0aauto_reply\x0c\x0dquick_message\x0d\x05label\x0e\x05zimsg\x0f\x09login_wpa\x10\x08reaction\x11\x05alias\x12\x13group_cloud_message\x13\x00"
   OPS_STR = "/api/message/sticker/suggest/stickerskeywordgifguggy/api/message/parselinkurlversion/api/social/profile/me-v2/api/social/friend/getfriendsincInvalidpagecountavatarSizeavatar_sizeactiontime/api/friend/acceptfriendIduserIdfidlanguage/api/friend/reject/api/friend/undo/api/friend/requested/list/api/friend/reqstatus/api/friend/remove/api/alias/update/api/alias/remove/api/alias/list/api/friend/block/api/friend/unblock/api/friend/feed/blockisBlockFeedis_block_feed/api/group/getlg/v4/api/group/historygroupIdgroup_idgridlastActionIdlast_action_id/api/group/kickoutmembersmemberIds/api/group/updateinfonamegname/api/group/admins/add/api/group/admins/remove/api/group/change-ownernewAdminId/api/group/link/new/api/group/link/disable/api/group/link/detail/api/group/pending-mems/list/api/group/pending-mems/reviewisApproveapprove/api/group/blockedmems/list/api/group/blockedmems/add/api/group/blockedmems/remove/api/group/setting/updatebannFeaturedirtyMediabanDurationblockedMembersblocked_membersblockNameblock_namesignAdminMsgsign_admin_msgsetTopicOnlyset_topic_onlyenableMsgHistoryenable_msg_historyjoinApprjoin_apprlockCreatePostlock_create_postlockCreatePolllock_create_polllockSendMsglock_send_msglockViewMemberlock_view_member/api/group/leavegridssilent/api/group/disperse/api/board/listboard_typelast_idlast_type/api/poll/detailpollIdpoll_id/api/poll/voteoptionIdsoption_ids/api/poll/end/api/board/topic/getReminderreminderIdeventId/api/board/topic/listResponseEvent/api/prodcatalog/catalog/listversion_list_cataloglimitlastProductIdlast_product_id/api/prodcatalog/catalog/createcatalogNamecatalog_namecatalog_photo/api/prodcatalog/catalog/updatecatalogIdcatalog_id/api/prodcatalog/catalog/delete/api/prodcatalog/product/listversionCatalogversion_catalog/api/prodcatalog/product/mdeleteproductIdsproduct_ids/keepalive"
   OPS_TBL = "\x0cget_stickers#\x00\x01\x01\x08\x00\x00%\x00\x00\x06\x07%\x00\x00\x07%\x00\x00\x03\x03,\x00\x01\x00\x00\x00\x03\x05/\x00\x00\x00\x00\x00\x01\x00\x0aparse_link\x1d\x00\x01\x01\x07\x00\x00\x164\x00\x06\x04F\x00\x03J\x00\x04F\x00\x00\x03\x07M\x00\x01\x00\x00\x00\x01\x00\x12fetch_account_info\x0a\x00\x01\x01\x09\x00\x00\x19T\x00\x01\x00\x0fget_all_friends@\x00\x01\x01\x09\x00\x00\x1dm\x00\x03\x0a\x8a\x00\x01\x00\x00\x00\x07\x04\x94\x00\x00\x04\x94\x00\x01\x00\x00\x00\x07\x05\x98\x00\x00\x05\x98\x00 N\x00\x00\x07\x0a\x9d\x00\x0b\xa7\x00\x0b\xa7\x00x\x00\x00\x00\x03\x0a\xb2\x00\x00\x00\x00\x00\x01\x00\x15accept_friend_request\x18\x00\x02\x01\x05\x00\x00\x12\xbc\x00\x06\x08\xce\x00\x06\xd6\x00\x03\xdc\x00\x01\x02\x08\xdf\x00\x00\x15reject_friend_request\x14\x00\x02\x01\x05\x00\x00\x12\xe7\x00\x06\x08\xce\x00\x06\xd6\x00\x03\xdc\x00\x01\x00\x13undo_friend_request\x14\x00\x02\x01\x05\x00\x00\x10\xf9\x00\x06\x08\xce\x00\x06\xd6\x00\x03\xdc\x00\x01\x00\x17get_sent_friend_request\x0a\x00\x01\x01\x05\x00\x00\x1a\x09\x01\x01\x00\x19get_friend_request_status\x15\x00\x01\x01\x05\x00\x00\x15#\x01\x06\x08\xce\x00\x06\xd6\x00\x03\xdc\x00\x01\x01\x00\x0dremove_friend\x15\x00\x02\x01\x05\x00\x00\x128\x01\x06\x08\xce\x00\x06\xd6\x00\x03\xdc\x00\x01\x01\x00\x13change_friend_alias\x1e\x00\x01\x05\x12\x00\x00\x11J\x01\x06\x08\xce\x00\x06\xd6\x00\x08\xce\x00\x00\x06\x05O\x01\x00\x05O\x01\x00\x01\x00\x13remove_friend_alias\x14\x00\x01\x05\x12\x00\x00\x11[\x01\x06\x08\xce\x00\x06\xd6\x00\x08\xce\x00\x00\x00\x0eget_alias_list\"\x00\x01\x05\x12\x00\x00\x0fl\x01\x07\x04\x94\x00\x00\x04\x94\x00\x01\x00\x00\x00\x07\x05\x98\x00\x00\x05\x98\x00d\x00\x00\x00\x01\x00\x0ablock_user\x15\x00\x02\x01\x05\x00\x00\x11{\x01\x06\x06\xd6\x00\x08\xce\x00\x03\xdc\x00\x01\x01\x00\x0cunblock_user\x15\x00\x02\x01\x05\x00\x00\x13\x8c\x01\x06\x06\xd6\x00\x08\xce\x00\x03\xdc\x00\x01\x01\x00\x0fblock_view_feed \x00\x02\x01\x05\x00\x00\x16\x9f\x01\x06\x06\xd6\x00\x08\xce\x00\x03\xdc\x00\x01\x08\x0b\xb5\x01\x0d\xc0\x01\x0b\xb5\x01\x01\x01\x00\x0eget_all_groups\x09\x00\x01\x02\x04\x00\x00\x13\xcd\x01\x00\x16get_group_chat_history*\x00\x01\x00\x02\x00\x00\x12\xe0\x01\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x07\x05\x98\x00\x00\x05\x98\x002\x00\x00\x00\x0a\x0c\x05\x02\x0e\x11\x02\x0c\x05\x02\x00\x16remove_user_from_group \x00\x02\x00\x02\x00\x00\x12\x1f\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x01\x00\x11change_group_name \x00\x02\x00\x02\x00\x00\x15A\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x06\x04V\x02\x05Z\x02\x05Z\x02\x00\x01\x00\x10add_group_deputy \x00\x01\x00\x02\x00\x00\x15_\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x01\x00\x13remove_group_deputy \x00\x01\x00\x02\x00\x00\x18t\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x01\x00\x12change_group_owner$\x00\x01\x00\x02\x00\x00\x17\x8c\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x06\x088\x02\x0a\xa3\x02\x0a\xa3\x02\x00\x01\x02\x08\xdf\x00\x00\x11enable_group_link\x15\x00\x01\x00\x02\x00\x00\x13\xad\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x01\x00\x12disable_group_link\x14\x00\x01\x00\x02\x00\x00\x17\xc0\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x00\x15get_group_link_detail\x15\x00\x01\x00\x02\x00\x00\x16\xd7\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x01\x00\x19get_pending_group_members\x15\x00\x01\x00\x02\x00\x00\x1c\xed\x02\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x01\x00\x1dreview_pending_member_request*\x00\x01\x00\x02\x00\x00\x1e\x09\x03\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x08\x09'\x03\x070\x03\x09'\x03\x01\x00\x18get_group_blocked_member-\x00\x01\x00\x02\x00\x00\x1b7\x03\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x07\x04\x94\x00\x00\x04\x94\x00\x01\x00\x00\x00\x07\x05\x98\x00\x00\x05\x98\x002\x00\x00\x00\x01\x00\x18add_group_blocked_member\x1f\x00\x01\x00\x02\x00\x00\x1aR\x03\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x00\x1bremove_group_blocked_member\x1f\x00\x01\x00\x02\x00\x00\x1dl\x03\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x0d\x071\x02\x098\x02\x071\x02\x00\x00\x15update_group_settings\x91\x00\x01\x00\x02\x00\x00\x19\x89\x03\x03\x0b\xa2\x03\x00\x00\x00\x00\x03\x0a\xad\x03\x00\x00\x00\x00\x03\x0b\xb7\x03\x00\x00\x00\x00\x09\x0e\xc2\x03\x0f\xd0\x03\x0f\xd0\x03\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x01\x0c\x09\xdf\x03\x0a\xe8\x03\x09\xdf\x03\x0c\x0c\xf2\x03\x0e\xfe\x03\x0c\xf2\x03\x0c\x0c\x0c\x04\x0e\x18\x04\x0c\x0c\x04\x0c\x10&\x04\x126\x04\x10&\x04\x0c\x08H\x04\x09P\x04\x08H\x04\x0c\x0eY\x04\x10g\x04\x0eY\x04\x0c\x0ew\x04\x10\x85\x04\x0ew\x04\x0c\x0b\x95\x04\x0d\xa0\x04\x0b\x95\x04\x0c\x0e\xad\x04\x10\xbb\x04\x0e\xad\x04\x00\x0bleave_group\"\x00\x02\x00\x02\x00\x00\x10\xcb\x04\x0d\x07\xf2\x01\x08\xf9\x01\x05\xdb\x04\x00\x01\x08\x06\xe0\x04\x00\x06\xe0\x04\x00\x02\x08\xdf\x00\x00\x0edisperse_group\x15\x00\x02\x00\x02\x00\x00\x13\xe6\x04\x06\x07\xf2\x01\x08\xf9\x01\x04\x01\x02\x01\x01\x00\x0eget_list_boardE\x00\x01\x02\x03\x00\x00\x0f\xf9\x04\x06\x07\xf2\x01\x08\xf9\x01\x08\xf9\x01\x00\x03\x0a\x08\x05\x00\x00\x00\x00\x07\x04\x94\x00\x00\x04\x94\x00\x01\x00\x00\x00\x07\x05\x98\x00\x00\x05\x98\x00\x14\x00\x00\x00\x03\x07\x12\x05\x00\x00\x00\x00\x03\x09\x19\x05\x00\x00\x00\x00\x01\x00\x0fget_poll_detail\x18\x00\x02\x04\x02\x00\x00\x10\"\x05\x07\x062\x05\x078\x05\x078\x05\x00\x00\x00\x00\x01\x00\x09vote_poll\"\x00\x01\x04\x02\x00\x00\x0e?\x05\x07\x062\x05\x078\x05\x078\x05\x00\x00\x00\x00\x09\x09M\x05\x0aV\x05\x0aV\x05\x01\x00\x09lock_poll\x18\x00\x02\x04\x02\x00\x00\x0d`\x05\x07\x062\x05\x078\x05\x078\x05\x00\x00\x00\x00\x01\x00\x0cget_reminder\x15\x00\x01\x0b\x03\x00\x00\x1cm\x05\x06\x0a\x89\x05\x07\x93\x05\x07\x93\x05\x00\x01\x00\x16get_reminder_responses\x14\x00\x01\x0b\x03\x00\x00\"\x9a\x05\x06\x0a\x89\x05\x07\x93\x05\x07\x93\x05\x00\x00\x10get_catalog_list7\x00\x02\x01\x0a\x00\x00\x1d\xbc\x05\x03\x14\xd9\x05\x00\x00\x00\x00\x07\x05\xed\x05\x00\x05\xed\x05\x14\x00\x00\x00\x07\x0d\xf2\x05\x0f\xff\x05\x0f\xff\x05\xff\xff\xff\xff\x07\x04\x94\x00\x00\x04\x94\x00\x00\x00\x00\x00\x00\x0ecreate_catalog\x18\x00\x02\x01\x0a\x00\x00\x1f\x0e\x06\x06\x0b-\x06\x0c8\x06\x0c8\x06\x00\x04\x0dD\x06\x00\x0eupdate_catalog#\x00\x02\x01\x0a\x00\x00\x1fQ\x06\x06\x09p\x06\x0ay\x06\x0ay\x06\x00\x06\x0b-\x06\x0c8\x06\x0c8\x06\x00\x04\x0dD\x06\x00\x0edelete_catalog\x14\x00\x02\x01\x0a\x00\x00\x1f\x83\x06\x06\x09p\x06\x0ay\x06\x0ay\x06\x00\x00\x18get_product_catalog_listH\x00\x02\x01\x0a\x00\x00\x1d\xa2\x06\x06\x09p\x06\x0ay\x06\x0ay\x06\x00\x07\x05\xed\x05\x00\x05\xed\x05d\x00\x00\x00\x07\x0e\xbf\x06\x0f\xcd\x06\x0f\xcd\x06\x00\x00\x00\x00\x07\x0d\xf2\x05\x0f\xff\x05\x0f\xff\x05\xff\xff\xff\xff\x07\x04\x94\x00\x00\x04\x94\x00\x00\x00\x00\x00\x00\x16delete_product_catalog\x1e\x00\x02\x01\x0a\x00\x00 \xdc\x06\x09\x0a\xfc\x06\x0b\x06\x07\x0b\x06\x07\x06\x09p\x06\x0ay\x06\x0ay\x06\x00\x00\x0akeep_alive\x0a\x00\x01\x00\x01\x00\x04\x0a\x11\x07\x01\x00\x00"
+  S_901 = "/api/cm/getrecentv2?nretry=0"
+  S_902 = "/api/cm/getoldv2?nretry=0"
+  S_903 = "gid"
+  S_904 = "lastMsgId"
+  S_905 = "lastActionId"
+  S_906 = "last_action_id"
+  S_907 = "isOld"
+  S_908 = "is_old"
+  S_909 = "msgIds"
+  S_910 = "isOA"
+  S_911 = "get_cloud_message"
+  S_912 = "get_group_chat_history"
+  S_913 = "{\x22groupMsgs\x22:[],\x22hasMore\x22:false,\x22isOld\x22:false}"
+  S_914 = "0"
 }
 
 # func 19: pack_span
@@ -4037,6 +4056,15 @@ If $f176_has_a
 Else
   RegionStore i64x1 15 6 0
 End
+$f176_eq_cm0 = Call 30(%op_off, %op_len, S_911.off, S_911.len)
+$f176_cm_a = CmpEq $f176_eq_cm0 1
+$f176_eq_cm1 = Call 30(%op_off, %op_len, S_912.off, S_912.len)
+$f176_cm_b = CmpEq $f176_eq_cm1 1
+$f176_m_cm = MaskOr $f176_cm_a $f176_cm_b
+If $f176_m_cm
+  $f176_r_cm = Call 93()
+  Return $f176_r_cm
+End
 $f176_tbl = Call 90(%op_off, %op_len)
 $f176_tb_hit = CmpEq $f176_tbl -999999
 $f176_tb_ok = MaskNot $f176_tb_hit
@@ -4502,5 +4530,235 @@ $f182_abs = Add OPS_STR.off $f182_rel
 $f182_sh = Shl $f182_abs 32
 $f182_sp = BitOr $f182_sh $f182_l
 End $f182_sp
+
+# func 183: op_get_cloud_message (RS #432) -> GET group_cloud_message /api/cm/getrecentv2|getoldv2
+# args: {groupId|group_id|gid, lastMsgId|lastActionId|last_action_id?, count?, isOld|is_old?, msgIds?, isOA?}
+$fn_183 = Func 93
+local %gi = 0
+local %gl = 1
+local %goff = 2
+local %li = 3
+local %ll = 4
+local %cur = 5
+local %cnt = 6
+local %old = 7
+local %mi = 8
+local %oa = 9
+local %ni = 10
+local %po = 11
+local %pl = 12
+%gi = Call 51(S_279.off, S_279.len, S_280.off, S_280.len)
+$f183_g1 = CmpLt %gi 0
+If $f183_g1
+  %gi = Call 50(S_903.off, S_903.len)
+End
+$f183_g2 = CmpLt %gi 0
+If $f183_g2
+  Return ZCA_ERR_INVALID_ARG
+End
+%gl = Call 52(%gi, JSON_OUT_VAL)
+$f183_g3 = CmpLt %gl 1
+If $f183_g3
+  Return ZCA_ERR_INVALID_ARG
+End
+%goff = JSON_OUT_VAL
+$f183_gb = RegionLoad u8x1 3 JSON_OUT_VAL
+$f183_gbi = Cast $f183_gb
+$f183_isg = CmpEq $f183_gbi 103
+If $f183_isg
+  $f183_gt1 = CmpGt %gl 1
+  If $f183_gt1
+    %goff = Add JSON_OUT_VAL 1
+    %gl = Sub %gl 1
+  End
+End
+%li = Call 51(S_904.off, S_904.len, S_905.off, S_905.len)
+$f183_l1 = CmpLt %li 0
+If $f183_l1
+  %li = Call 50(S_906.off, S_906.len)
+End
+%ll = 0
+$f183_l2 = CmpGt %li -1
+If $f183_l2
+  %ll = Call 52(%li, JSON_OUT_CUR)
+End
+%cur = 0
+$f183_l3 = CmpGt %ll 0
+If $f183_l3
+  %cur = 1
+  $f183_l4 = CmpEq %ll 1
+  If $f183_l4
+    $f183_cb = RegionLoad u8x1 3 JSON_OUT_CUR
+    $f183_cbi = Cast $f183_cb
+    $f183_cz = CmpEq $f183_cbi 48
+    If $f183_cz
+      %cur = 0
+    End
+  End
+End
+$f183_ci = Call 50(S_252.off, S_252.len)
+%cnt = Call 53($f183_ci, 50)
+$f183_c1 = CmpLt %cnt 1
+If $f183_c1
+  %cnt = 50
+End
+$f183_c2 = CmpGt %cnt 50
+If $f183_c2
+  %cnt = 50
+End
+$f183_oi = Call 51(S_907.off, S_907.len, S_908.off, S_908.len)
+%old = Call 54($f183_oi, 0)
+$f183_ai = Call 50(S_910.off, S_910.len)
+%oa = Call 54($f183_ai, 0)
+%mi = Call 50(S_909.off, S_909.len)
+_ = Call 31(0)
+_ = Call 89(S_279.off, S_279.len, %goff, %gl)
+_ = Call 35(0, S_181.off, S_181.len)
+$f183_ifc = CmpEq %cur 1
+If $f183_ifc
+  _ = Call 44(0, 0, JSON_OUT_CUR, %ll)
+Else
+  _ = Call 22(0, 34)
+  _ = Call 34(0, S_914.off, S_914.len)
+  _ = Call 22(0, 34)
+End
+_ = Call 87(S_252.off, S_252.len, %cnt)
+_ = Call 35(0, S_909.off, S_909.len)
+$f183_mok = CmpGt %mi -1
+If $f183_mok
+  $f183_mk = Call json::node_kind(%mi)
+  $f183_marr = CmpEq $f183_mk KIND_ARRAY
+  If $f183_marr
+    $f183_mo = Call json::node_off(%mi)
+    $f183_ml = Call json::node_len(%mi)
+    _ = Call 37($f183_mo, $f183_ml)
+  Else
+    _ = Call 34(0, S_322.off, S_322.len)
+  End
+Else
+  _ = Call 34(0, S_322.off, S_322.len)
+End
+_ = Call 47()
+$f183_ifoa = CmpEq %oa 1
+If $f183_ifoa
+  _ = Call 87(S_910.off, S_910.len, 1)
+End
+%ni = 1
+$f183_ifc2 = CmpEq %cur 1
+If $f183_ifc2
+  %ni = 3
+End
+_ = Call 87(S_356.off, S_356.len, %ni)
+%po = S_901.off
+%pl = S_901.len
+$f183_ifold = CmpEq %old 1
+If $f183_ifold
+  %po = S_902.off
+  %pl = S_902.len
+End
+$f183_rc = Call 29(1245185, %po, %pl, 0)
+$f183_pp = Call 94($f183_rc)
+End $f183_pp
+
+# func 184: cm_postprocess(rc): -69 => empty page, JSON-string data => plain JSON object
+$fn_184 = Func 94
+local %rc = 0
+local %oo = 1
+local %i = 2
+local %o = 3
+local %e = 4
+local %c = 5
+local %w = 6
+local %pre = 7
+$f184_m9 = CmpEq %rc -9
+If $f184_m9
+  $f184_mc = RegionLoad i64x1 12 1
+  $f184_m69 = CmpEq $f184_mc -69
+  If $f184_m69
+    %oo = RegionLoad i64x1 15 7
+    $f184_need = Add %oo S_913.len
+    $f184_er = Call 21(14, $f184_need)
+    $f184_ern = CmpLt $f184_er 0
+    If $f184_ern
+      Return $f184_er
+    End
+    _ = Call 25(25358, S_913.off, %oo, S_913.len)
+    Return S_913.len
+  End
+  Return %rc
+End
+$f184_np = CmpLt %rc 2
+If $f184_np
+  Return %rc
+End
+%oo = RegionLoad i64x1 15 7
+$f184_b0 = RegionLoad u8x1 14 %oo
+$f184_b0i = Cast $f184_b0
+$f184_q = CmpEq $f184_b0i 34
+$f184_nq = MaskNot $f184_q
+If $f184_nq
+  Return %rc
+End
+%i = Add %oo 1
+%o = %oo
+$f184_end0 = Add %oo %rc
+%e = Sub $f184_end0 1
+Block
+  Loop
+    $f184_lt = CmpLt %i %e
+    $f184_dn = MaskNot $f184_lt
+    BrIf $f184_dn 1
+    $f184_sb = RegionLoad u8x1 14 %i
+    %c = Cast $f184_sb
+    %w = %c
+    %pre = 0
+    $f184_bs = CmpEq %c 92
+    If $f184_bs
+      %i = Add %i 1
+      $f184_more = CmpLt %i %e
+      $f184_nm = MaskNot $f184_more
+      BrIf $f184_nm 2
+      $f184_eb = RegionLoad u8x1 14 %i
+      %w = Cast $f184_eb
+      $f184_en = CmpEq %w 110
+      If $f184_en
+        %w = 10
+      End
+      $f184_et = CmpEq %w 116
+      If $f184_et
+        %w = 9
+      End
+      $f184_er2 = CmpEq %w 114
+      If $f184_er2
+        %w = 13
+      End
+      $f184_eb2 = CmpEq %w 98
+      If $f184_eb2
+        %w = 8
+      End
+      $f184_ef = CmpEq %w 102
+      If $f184_ef
+        %w = 12
+      End
+      $f184_eu = CmpEq %w 117
+      If $f184_eu
+        %pre = 1
+      End
+    End
+    $f184_ifpre = CmpEq %pre 1
+If $f184_ifpre
+      $f184_bsb = Cast u8x1 92
+      RegionStore u8x1 14 %o $f184_bsb
+      %o = Add %o 1
+    End
+    $f184_wb = Cast u8x1 %w
+    RegionStore u8x1 14 %o $f184_wb
+    %o = Add %o 1
+    %i = Add %i 1
+    Br 0
+  End
+End
+$f184_len = Sub %o %oo
+End $f184_len
 
 output $fn_176

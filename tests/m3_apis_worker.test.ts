@@ -79,6 +79,7 @@ function makeFullServiceMap(httpBase: string, wsUrl: string): Record<string, str
     chat: [httpBase],
     group: [httpBase],
     group_board: [httpBase],
+    group_cloud_message: [httpBase],
     group_poll: [httpBase],
     friend: [httpBase],
     friend_board: [httpBase],
@@ -896,10 +897,13 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
 
     const gh = await client.rpc(102, "zca.get_group_chat_history", { groupId: "g_1", count: 25, lastActionId: "cursor_9" });
     expect(gh.ok).toBe(true);
-    expect(lastReq().pathname).toBe("/api/group/history");
-    expect(lastReq().params?.grid).toBe("g_1");
+    // RS #432: history is now `get_cloud_message` (service group_cloud_message, /api/cm/getrecentv2|getoldv2?nretry=0)
+    expect(lastReq().pathname).toBe("/api/cm/getrecentv2");
+    expect(lastReq().search).toContain("nretry=0");
+    expect(lastReq().params?.groupId).toBe("_1"); // leading 'g' stripped
     expect(lastReq().params?.count).toBe(25);
-    expect(lastReq().params?.lastActionId).toBe("cursor_9");
+    expect(lastReq().params?.globalMsgId).toBe("cursor_9");
+    expect(lastReq().params?.src).toBe(3);
 
     const table: Array<[string, Record<string, any>, string, string]> = [
       ["get_all_groups", {}, "GET", "/api/group/getlg/v4"],

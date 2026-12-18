@@ -40,6 +40,10 @@ const W_OFF_UA = 12632896
 const W_OFF_IO_BUF = 12634944
 const W_IO_CHUNK = 65536
 const W_OFF_EV_STAGE = 12700480
+# RS #432: RFC 6455 fragment reassembly buffer (persists across poll_step calls, so it must not
+# overlap the event stage). Event stage = [W_OFF_EV_STAGE, W_OFF_FRAG); frag = [W_OFF_FRAG, +W_FRAG_MAX).
+const W_OFF_FRAG = 15728640
+const W_FRAG_MAX = 1048000
 const W_OFF_DIG = 16777100
 
 # zcaws.state word indices (ABI [0..7], internal [8..35])
@@ -62,6 +66,8 @@ const WS_ST_PORT_LEN = 15
 const WS_ST_PATH_LEN = 16
 const WS_ST_RNG = 17
 const WS_ST_CLOSED_LEN = 18
+const WS_ST_FRAG_LEN = 19
+const WS_ST_FRAG_ON = 20
 const WS_ST_AI_RES = 24
 const WS_ST_AI_W0 = 25
 const WS_ST_AI_W1 = 26
@@ -1072,6 +1078,8 @@ RegionStore i64x1 26 WS_ST_TLS_SLOT -1
 RegionStore i64x1 26 WS_ST_CLOSE_CODE %code
 RegionStore i64x1 26 WS_ST_RX_LEN 0
 RegionStore i64x1 26 WS_ST_HAS_KEY 0
+RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+RegionStore i64x1 26 WS_ST_FRAG_ON 0
 End 0
 
 # ============================================================================
@@ -1555,6 +1563,10 @@ local %arr_idx = 17
 local %el0 = 18
 local %cnt_idx = 19
 
+# RS #432: numbers-only diagnostics. cmd/sub are -1 until the 4-byte header parses; the worker reads
+# them from zcaws.state[WS_ST_CMD/WS_ST_SUB_CMD] when poll_step returns an error (never any content).
+RegionStore i64x1 26 WS_ST_CMD -1
+RegionStore i64x1 26 WS_ST_SUB_CMD -1
 $f58_lt4 = CmpLt %plen 4
 If $f58_lt4
   Return 0
@@ -1808,6 +1820,20 @@ If $f58_hid
     %pay_idx = $f58_id
     %inner_off = Call json::node_off($f58_id)
     %inner_len = Call json::node_len($f58_id)
+    # RS #432: second layer {"data":{"data":{...}}} (zca-rs aes.rs decode_event_data); max 2 layers
+    $f58_id2 = Call 49(%pay_idx, K_DATA.off, K_DATA.len)
+    $f58_hid2 = CmpGt $f58_id2 -1
+    If $f58_hid2
+      $f58_ik2 = Call json::node_kind($f58_id2)
+      $f58_io2 = CmpEq $f58_ik2 JKIND_OBJECT
+      $f58_ia2 = CmpEq $f58_ik2 JKIND_ARRAY
+      $f58_ic2 = MaskOr $f58_io2 $f58_ia2
+      If $f58_ic2
+        %pay_idx = $f58_id2
+        %inner_off = Call json::node_off($f58_id2)
+        %inner_len = Call json::node_len($f58_id2)
+      End
+    End
   End
 End
 
@@ -1832,24 +1858,53 @@ Else
     %arr_idx = Call 49(%pay_idx, K_GROUP_MSGS.off, K_GROUP_MSGS.len)
   End
 End
+# RS #432: undo only when the batch is non-empty AND EVERY element has content.deleteMsg; a mixed
+# [deleteMsg, normalMsg] batch stays message/group_message (ingest_one_msg handles each deleteMsg).
 $f58_ha1 = CmpGt %arr_idx -1
 If $f58_ha1
-  %el0 = Call json::arr_get(%arr_idx, 0)
-  $f58_he1 = CmpGt %el0 -1
-  If $f58_he1
-    %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
-    $f58_hc1 = CmpGt %cnt_idx -1
-    If $f58_hc1
-      $f58_ck1 = Call json::node_kind(%cnt_idx)
-      $f58_co1 = CmpEq $f58_ck1 JKIND_OBJECT
-      If $f58_co1
-        $f58_dm1 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
-        $f58_hdm1 = CmpGt $f58_dm1 -1
-        If $f58_hdm1
-          %ev_kind = 3
+  local %u_all = 21
+  local %u_n = 22
+  local %u_i = 23
+  local %u_has = 24
+  %u_all = 1
+  %u_n = 0
+  %u_i = 0
+  Block
+    Loop
+      %el0 = Call json::arr_get(%arr_idx, %u_i)
+      $f58_ue = CmpLt %el0 0
+      BrIf $f58_ue 1
+      %u_n = Add %u_n 1
+      %u_has = 0
+      %cnt_idx = Call 49(%el0, K_CONTENT.off, K_CONTENT.len)
+      $f58_hc1 = CmpGt %cnt_idx -1
+      If $f58_hc1
+        $f58_ck1 = Call json::node_kind(%cnt_idx)
+        $f58_co1 = CmpEq $f58_ck1 JKIND_OBJECT
+        If $f58_co1
+          $f58_dm1 = Call 49(%cnt_idx, K_DELETE_MSG.off, K_DELETE_MSG.len)
+          $f58_hdm1 = CmpGt $f58_dm1 -1
+          If $f58_hdm1
+            %u_has = 1
+          End
         End
       End
+      $f58_unh = CmpEq %u_has 0
+      If $f58_unh
+        %u_all = 0
+        Br 2
+      End
+      %u_i = Add %u_i 1
+      $f58_ucap = CmpGt %u_i 100000
+      BrIf $f58_ucap 1
+      Br 0
     End
+  End
+  $f58_uany = CmpGt %u_n 0
+  $f58_uevery = CmpEq %u_all 1
+  $f58_uundo = MaskAnd $f58_uany $f58_uevery
+  If $f58_uundo
+    %ev_kind = 3
   End
 End
 
@@ -1975,6 +2030,13 @@ If $f58_c601
 End
 
 # Serialize normalized event JSON into W_OFF_EV_STAGE then copy to out_off
+# RS #432: bound the stage (the reassembly buffer starts at W_OFF_FRAG) instead of trapping.
+$f58_sneed = Add %inner_len 512
+$f58_send = Add W_OFF_EV_STAGE $f58_sneed
+$f58_sov = CmpGt $f58_send W_OFF_FRAG
+If $f58_sov
+  Return ZCA_ERR_BUFFER_TOO_SMALL
+End
 %pos = Call 46(S_EV_TYPE_P1.off, S_EV_TYPE_P1.len, W_OFF_EV_STAGE)
 %arr_idx = EV_TYPE_TBL.off
 %el0 = 1
@@ -2055,6 +2117,8 @@ RegionStore i64x1 26 WS_ST_IS_TLS 1
 RegionStore i64x1 26 WS_ST_RX_LEN 0
 RegionStore i64x1 26 WS_ST_REQ_SEQ 0
 RegionStore i64x1 26 WS_ST_HAS_KEY 0
+RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+RegionStore i64x1 26 WS_ST_FRAG_ON 0
 _ = Call base64::init()
 _ = Call json::init()
 $f59_tlsl = RegionLen 6
@@ -2698,6 +2762,8 @@ RegionStore i64x1 26 WS_ST_CLOSE_CODE 0
 RegionStore i64x1 26 WS_ST_RX_LEN %left
 RegionStore i64x1 26 WS_ST_LAST_PING $f60_ms
 RegionStore i64x1 26 WS_ST_HAS_KEY 0
+RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+RegionStore i64x1 26 WS_ST_FRAG_ON 0
 End %fd
 
 # ============================================================================
@@ -2730,6 +2796,10 @@ local %now_ms = 10
 local %last_p = 11
 local %pint = 12
 local %rn = 13
+local %fin = 15
+local %fon = 16
+local %flen = 17
+local %ftot = 18
 
 $f62_o1 = CmpLt %out_off 0
 $f62_o2 = CmpGt %out_off W_CALLER_LIMIT
@@ -2881,9 +2951,86 @@ If $f62_icl
   Return $f62_cr
 End
 
-# Data frame (BINARY=2, TEXT=1, CONT=0) -> decode Zalo binary envelope
-$f62_ev = Call 58(%plen, %out_off)
-End $f62_ev
+# Data frame (BINARY=2, TEXT=1, CONT=0). RFC 6455 §5.4 fragmentation (RS #432): a message may be
+# split as TEXT/BIN(FIN=0) + CONT(FIN=0)* + CONT(FIN=1); control frames above may interleave and never
+# touch the reassembly buffer (zcaws.ev[W_OFF_FRAG..+W_FRAG_MAX), state WS_ST_FRAG_ON/WS_ST_FRAG_LEN).
+%fin = Call ws::frame_fin()
+%fon = RegionLoad i64x1 26 WS_ST_FRAG_ON
+%flen = RegionLoad i64x1 26 WS_ST_FRAG_LEN
+$f62_iscont = CmpEq %op WS_OP_CONT
+$f62_isnew = MaskNot $f62_iscont
+$f62_fon1 = CmpEq %fon 1
+$f62_fon0 = CmpEq %fon 0
+$f62_bad_a = MaskAnd $f62_isnew $f62_fon1
+$f62_bad_b = MaskAnd $f62_iscont $f62_fon0
+$f62_badseq = MaskOr $f62_bad_a $f62_bad_b
+If $f62_badseq
+  RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+  RegionStore i64x1 26 WS_ST_FRAG_ON 0
+  _ = Call 54(1002, 1)
+  $f62_cpe = Call 55(1002, %out_off)
+  Return $f62_cpe
+End
+$f62_fin1 = CmpEq %fin 1
+$f62_whole = MaskAnd $f62_isnew $f62_fin1
+If $f62_whole
+  $f62_ev = Call 58(%plen, %out_off)
+  Return $f62_ev
+End
+%ftot = Add %flen %plen
+$f62_fbig = CmpGt %ftot W_FRAG_MAX
+If $f62_fbig
+  RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+  RegionStore i64x1 26 WS_ST_FRAG_ON 0
+  _ = Call 54(1009, 1)
+  $f62_cbig = Call 55(1009, %out_off)
+  Return $f62_cbig
+End
+# Append ws.payload[0..plen) to the reassembly buffer
+%i = 0
+Block
+  Loop
+    $f62_fl = CmpLt %i %plen
+    $f62_fd = MaskNot $f62_fl
+    BrIf $f62_fd 1
+    $f62_fb = RegionLoad u8x1 17 %i
+    $f62_fp = Add %flen %i
+    $f62_fq = Add W_OFF_FRAG $f62_fp
+    RegionStore u8x1 25 $f62_fq $f62_fb
+    %i = Add %i 1
+    Br 0
+  End
+End
+RegionStore i64x1 26 WS_ST_FRAG_ON 1
+RegionStore i64x1 26 WS_ST_FRAG_LEN %ftot
+$f62_fin0 = CmpEq %fin 0
+If $f62_fin0
+  Return 0
+End
+# FIN=1 CONT: message complete -> move full payload back to ws.payload and decode once
+$f62_wpl = RegionLen 17
+$f62_wps = CmpLt $f62_wpl %ftot
+If $f62_wps
+  $f62_wpd = Sub %ftot $f62_wpl
+  _ = RegionGrow 17 $f62_wpd
+End
+%i = 0
+Block
+  Loop
+    $f62_gl = CmpLt %i %ftot
+    $f62_gd = MaskNot $f62_gl
+    BrIf $f62_gd 1
+    $f62_gp = Add W_OFF_FRAG %i
+    $f62_gb = RegionLoad u8x1 25 $f62_gp
+    RegionStore u8x1 17 %i $f62_gb
+    %i = Add %i 1
+    Br 0
+  End
+End
+RegionStore i64x1 26 WS_ST_FRAG_LEN 0
+RegionStore i64x1 26 WS_ST_FRAG_ON 0
+$f62_evf = Call 58(%ftot, %out_off)
+End $f62_evf
 
 # ============================================================================
 # EXPORT func 63: zcaws::request_old_messages(thread_type, req_id_span) -> 0 | <0
