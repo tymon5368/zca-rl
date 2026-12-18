@@ -1112,7 +1112,7 @@ describe("zca-rl M3 --stdio NDJSON worker, real AES-CBC/GCM crypto, WS streaming
       const q = capturedLoginQuery!;
       expect(q.enc_ver).toBe("v2");
       expect(q.type).toBe("30");
-      expect(q.client_version).toBe("645");
+      expect(q.client_version).toBe("695");
       expect(q.nretry).toBe("0");
       const expectedSign = createHash("md5")
         .update("zsecuregetlogininfo" + q.client_version + q.enc_ver + q.params + q.type + q.zcid + q.zcid_ext)

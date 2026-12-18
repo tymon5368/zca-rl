@@ -329,7 +329,7 @@ describe("zca-rl M2: QR Login & Cookie Restore (src/zca_auth.rul)", () => {
       expect(ctxLine).toContain("ws_count=2");
       expect(ctxLine).toContain("has_sk=1");
       expect(ctxLine).toContain("uid=9876543210");
-      expect(ctxLine).toContain("zpw_ver=645");
+      expect(ctxLine).toContain("zpw_ver=645") // parsed from the mock login page;
 
       // Cookies propagated from checkSession to getLoginInfo
       const loginIdx = seenPaths.indexOf("/api/login/getLoginInfo");
@@ -691,7 +691,7 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
       expect(res.status).toBe(0);
 
       // Verify WebSocket upgrade query & headers
-      expect(upgradeUrl).toContain("zpw_ver=645");
+      expect(upgradeUrl).toContain("zpw_ver=695");
       expect(upgradeUrl).toContain("zpw_type=30");
       expect(upgradeUrl).toContain("t=");
       expect(upgradeOrigin).toBe("https://chat.zalo.me");
@@ -1017,7 +1017,7 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
 
   // ---- RS #420: post-confirm failure (getServerInfo 18022, cookie jar RFC 6265, zpw_sek multi-domain) ----
   function rs420Server(opts: { sek: Array<[string, string]>; goodSek: string | null; bigCookies?: number }) {
-    const log = { loginCookies: [] as string[], serverInfoQueries: [] as string[], serverInfoCookies: [] as string[], serverInfoReplies: [] as number[] };
+    const log = { loginCookies: [] as string[], serverInfoQueries: [] as string[], serverInfoCookies: [] as string[], serverInfoReplies: [] as number[], preQueries: [] as string[] };
     const pad = (i: number) => `PAD${i}_` + "p".repeat(1480);
     const sign = (type: string, params: Record<string, string>) => {
       let raw = `zsecure${type}`;
@@ -1056,6 +1056,11 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
           return Response.json({ error_code: 0, data: encryptLoginResp(zcid, ext, { error_code: 0, error_message: "OK", data: { uid: "420420", zpw_enk: "MOCK_KEY_420", zpw_service_map_v3: {}, zpw_ws: ["wss://ws1.example.invalid"] } }) });
         }
         if (url.pathname === "/api/login/getServerInfo") {
+          // RS #434: anonymous pre-session getServerInfo (zca-js v2.4.0): signed, no cookies, no floatMenuPos
+          if (!url.searchParams.has("floatMenuPos")) {
+            log.preQueries.push(url.search);
+            return Response.json({ error_code: 0, error_message: "Success", data: { setttings: { features: { dr_config: { supportMaintenance: 0, bucketId: 3 } } } } });
+          }
           log.serverInfoQueries.push(url.search);
           log.serverInfoCookies.push(ck);
           const params: Record<string, string> = {};
@@ -1135,6 +1140,7 @@ describe("zca-rl M2: Real-Time WSS Listener (src/zca_ws.rul)", () => {
       expect(rcsOf(res.stdout).at(-1)).toBe(-9);
       expect(log.loginCookies.length).toBe(2);
       expect(log.serverInfoQueries.length).toBe(0);
+      expect(log.preQueries.length).toBe(1); // RS #434: best-effort pre-session call happens before getLoginInfo
       expect(res.stdout + res.stderr).not.toContain("SECRET_AAA420");
       expect(res.stdout + res.stderr).not.toContain("SECRET_BBB420");
     } finally {
